@@ -14,6 +14,7 @@ export type IUpdateUser = {
 };
 
 export type PostSaveProgress =
+  | { phase: "preparing" }
   | { phase: "uploading"; percent?: number }
   | { phase: "saving" };
 
@@ -29,8 +30,9 @@ export type INewPost = {
 export type IUpdatePost = {
   postId: string;
   caption: string;
-  imageId: string;
-  imageUrl: URL;
+  imageId?: string;
+  imageUrl: URL | string;
+  media?: string | null;
   file: File[];
   location?: string;
   tags?: string;

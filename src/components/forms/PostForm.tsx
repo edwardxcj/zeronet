@@ -26,6 +26,7 @@ import { useToast } from "../ui/use-toast";
 import usePostDraft from "@/hooks/usePostDraft";
 import { type PostSaveProgress } from "@/types";
 import { postSaveErrorMessage } from "@/lib/postErrors";
+import { getPostMedia } from "@/lib/postMedia";
 
 type PostFormProps =
   | { action: "Create"; post?: never }
@@ -51,7 +52,7 @@ const PostForm = ({ post, action }: PostFormProps) => {
     file: [] as File[],
     location: post?.location ?? "",
     tags: Array.isArray(post?.tags) ? post.tags.join(",") : "",
-  }), [post?.$id]);
+  }), [post?.caption, post?.location, post?.tags]);
 
   const form = useForm<PostFormValues>({
     resolver: zodResolver(
@@ -141,6 +142,7 @@ const PostForm = ({ post, action }: PostFormProps) => {
           postId: post.$id,
           imageId: post.imageId,
           imageUrl: post.imageUrl,
+          media: post.media,
           onProgress,
         });
 
@@ -240,11 +242,12 @@ const PostForm = ({ post, action }: PostFormProps) => {
           name="file"
           render={({ field }) => (
             <FormItem>
-              <FormLabel className="shad-form_label">Photo</FormLabel>
+              <FormLabel className="shad-form_label">Photos or video</FormLabel>
               <FormControl>
                 <FileUploader
                   fieldChange={field.onChange}
                   mediaUrl={post?.imageUrl}
+                  currentMedia={getPostMedia({ media: post?.media, imageId: post?.imageId, imageUrl: post?.imageUrl })}
                   files={field.value}
                   disabled={inputsDisabled}
                 />
@@ -289,14 +292,16 @@ const PostForm = ({ post, action }: PostFormProps) => {
         {progress && (
           <div className="flex w-full flex-col gap-2" role="status">
             <p className="small-medium text-light-2">
-              {progress.phase === "saving"
+              {progress.phase === "preparing"
+                ? "Preparing video…"
+                : progress.phase === "saving"
                 ? "Finishing your post…"
                 : progress.percent === undefined
-                  ? "Uploading photo…"
-                  : `Uploading photo ${Math.floor(progress.percent)}%`}
+                  ? "Uploading media…"
+                  : `Uploading media ${Math.floor(progress.percent)}%`}
             </p>
             <progress
-              aria-label={progress.phase === "saving" ? "Saving post" : "Photo upload progress"}
+              aria-label={progress.phase === "preparing" ? "Preparing video" : progress.phase === "saving" ? "Saving post" : "Media upload progress"}
               max={100}
               value={progress.phase === "uploading" ? progress.percent : undefined}
               className="w-full accent-[#877eff]"

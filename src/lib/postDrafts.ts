@@ -10,16 +10,26 @@ export type PostDraftScope = {
   postId?: string;
 };
 
-type DraftRecord = {
-  version: 1;
+type DraftFile = {
+  data: Blob;
+  name: string;
+  type: string;
+  lastModified: number;
+};
+
+type DraftFields = {
   revision?: string;
   accountId: string;
   postId: string | null;
   caption: string;
   location: string;
   tags: string;
-  image: { data: Blob; name: string; type: string; lastModified: number } | null;
 };
+
+type DraftRecord = DraftFields & (
+  | { version: 1; image: DraftFile | null }
+  | { version: 2; files: DraftFile[] }
+);
 
 export interface DraftStorage {
   read(key: string): Promise<unknown>;
@@ -125,7 +135,17 @@ function sameValues(left: PostDraftValues, right: PostDraftValues) {
   return left.caption === right.caption &&
     left.location === right.location &&
     left.tags === right.tags &&
-    left.file[0] === right.file[0];
+    left.file.length === right.file.length &&
+    left.file.every((file, index) => file === right.file[index]);
+}
+
+function isDraftFile(value: unknown): value is DraftFile {
+  if (!value || typeof value !== "object") return false;
+  const file = value as Partial<DraftFile>;
+  return file.data instanceof Blob &&
+    typeof file.name === "string" &&
+    typeof file.type === "string" &&
+    typeof file.lastModified === "number" && Number.isFinite(file.lastModified);
 }
 
 export function createDraftRepository(storage: DraftStorage = browserStorage) {
@@ -141,32 +161,29 @@ export function createDraftRepository(storage: DraftStorage = browserStorage) {
       if (record === undefined || record === null) return null;
       const draft = record as DraftRecord;
       if (
-        draft.version !== 1 ||
+        (draft.version !== 1 && draft.version !== 2) ||
         (draft.revision !== undefined && typeof draft.revision !== "string") ||
         draft.accountId !== scope.accountId ||
         draft.postId !== (scope.postId ?? null) ||
         typeof draft.caption !== "string" ||
         typeof draft.location !== "string" ||
         typeof draft.tags !== "string" ||
-        (draft.image !== null && (
-          !(draft.image?.data instanceof Blob) ||
-          typeof draft.image.name !== "string" ||
-          typeof draft.image.type !== "string" ||
-          typeof draft.image.lastModified !== "number"
-        ))
+        (draft.version === 1 && draft.image !== null && !isDraftFile(draft.image)) ||
+        (draft.version === 2 && (!Array.isArray(draft.files) || !draft.files.every(isDraftFile)))
       ) {
         throw new Error("The saved draft could not be restored.");
       }
+      const files = draft.version === 1 ? draft.image ? [draft.image] : [] : draft.files;
       return {
         revision: draft.revision ?? null,
         values: {
           caption: draft.caption,
           location: draft.location,
           tags: draft.tags,
-          file: draft.image ? [new File([draft.image.data], draft.image.name, {
-            type: draft.image.type,
-            lastModified: draft.image.lastModified,
-          })] : [],
+          file: files.map((file) => new File([file.data], file.name, {
+            type: file.type,
+            lastModified: file.lastModified,
+          })),
         },
       };
     });
@@ -175,22 +192,21 @@ export function createDraftRepository(storage: DraftStorage = browserStorage) {
     loadWithRevision,
     load: (scope: PostDraftScope) => loadWithRevision(scope).then((saved) => saved?.values ?? null),
     save: (scope: PostDraftScope, values: PostDraftValues) => {
-      const file = values.file[0];
       const revision = crypto.randomUUID();
       const record: DraftRecord = {
-        version: 1,
+        version: 2,
         revision,
         accountId: scope.accountId,
         postId: scope.postId ?? null,
         caption: values.caption,
         location: values.location,
         tags: values.tags,
-        image: file ? {
+        files: values.file.map((file) => ({
           data: file,
           name: file.name,
           type: file.type,
           lastModified: file.lastModified,
-        } : null,
+        })),
       };
       return ordered(async () => {
         await storage.write(draftKey(scope), record);

@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import PostStats from "./PostStats";
 import { useUserContext } from "@/context/AuthContext";
 import { relationshipDocuments } from "@/lib/appwrite/relationships";
+import { getPostMedia } from "@/lib/postMedia";
+import { Layers, Play } from "lucide-react";
 
 type GridPostListProps = {
   posts?: unknown;
@@ -19,14 +21,24 @@ const GridPostList = ({
 
   return (
     <ul className="grid-container">
-      {relationshipDocuments(posts).map((post) => (
+      {relationshipDocuments(posts).map((post) => {
+        const media = getPostMedia(post);
+        const first = media[0];
+        const isVideo = first?.type === "video";
+        const duration = first?.duration;
+        return (
         <li key={post.$id} className="relative min-w-0 h-80">
           <Link to={`/posts/${post.$id}`} className="grid-post_link">
             <img
-              src={post.imageUrl}
+              src={(isVideo ? first.posterUrl : first?.url) || post.imageUrl}
               alt="post"
+              loading="lazy"
               className="h-full w-full object-cover"
             />
+            {(isVideo || media.length > 1) && <span className="absolute right-3 top-3 flex items-center gap-1.5 rounded-full border border-white/10 bg-black/65 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur-sm" aria-label={isVideo ? "Video post" : `${media.length} photos`}>
+              {isVideo ? <Play size={14} fill="currentColor" aria-hidden="true" /> : <Layers size={14} aria-hidden="true" />}
+              {isVideo ? duration ? `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, "0")}` : "Video" : media.length}
+            </span>}
           </Link>
 
           <div className="grid-post_user">
@@ -48,7 +60,8 @@ const GridPostList = ({
             {showStats && <PostStats post={post} userId={user.id} compact />}
           </div>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 };

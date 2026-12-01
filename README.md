@@ -1,8 +1,8 @@
 # ZeroNet
 
-**A responsive photo-sharing web app built with React, TypeScript, and Appwrite.**
+**A responsive photo and short-video sharing app built with React, TypeScript, and Appwrite.**
 
-Share photo posts, discover what others are publishing, and bookmark your favorites. ZeroNet pairs a dark interface with a desktop sidebar and mobile navigation.
+Share photos and short videos, discover what others are publishing, and bookmark your favorites. ZeroNet pairs a dark interface with a desktop sidebar and mobile navigation.
 
 **[Open the live demo](https://zeronet.vercel.app/)** · [Features](#features) · [Run locally](#run-locally)
 
@@ -10,7 +10,8 @@ Share photo posts, discover what others are publishing, and bookmark your favori
 
 ## Features
 
-- **Publish photos.** Upload a photo with a caption, location, and tags, with real upload progress. Drafts save text and the selected image on the current device, separately for each account and post. Edit or delete your own posts.
+- **Publish photos and videos.** Share up to six photos (7 MB each) or one MP4/WebM video (60 seconds, 30 MB) per post. Preview, remove, and reorder selected photos before publishing. Videos get an automatically generated cover and inline playback controls. Existing single-photo posts remain compatible.
+- **Keep your work.** Upload progress covers every file, with a separate video preparation step. Drafts save text and all selected media on the current device, separately for each account and post. Edit text without replacing media, replace the entire media set, or delete your own post.
 - **Explore the feed.** Browse paginated All posts and Following feeds, keep your place when returning from a post, or search captions in Explore.
 - **Share posts.** Use the device share menu or copy a link to the original site. Shared post links return to the post after login.
 - **Keep your favorites.** Like posts and bookmark them in a dedicated Saved view.
@@ -72,6 +73,7 @@ Open the local URL printed by Vite. To deploy your own instance on Vercel, confi
 <summary>Implementation notes</summary>
 
 - Images are served from Appwrite Storage using original file URLs. The client converts older preview links when reading existing posts and avatars.
+- For media posts, add an optional `media` VARCHAR/string field with size 6,000 to the posts collection. It stores an ordered JSON media list; legacy `imageId`/`imageUrl` fields remain the cover. Configure the existing storage bucket for at least 30,000,000 bytes and allow `jpg`, `jpeg`, `png`, `gif`, `webp`, `mp4`, and `webm` while preserving any other existing extensions. Video playback depends on the device's codec support; this version creates covers in the browser and does not transcode videos. Explore and profile grids load covers rather than video streams.
 - Profiles show follower and following totals from persisted follow records. The follow button is available on profiles and user cards.
 - To enable follows on your own Appwrite project, create a private table named `Follows` with ID `follows`, no client permissions, and indexed `followerId` and `followingId` columns (both VARCHAR, length 36). Deploy `functions/follows` as the Node.js function `zeronet-follows`, with entrypoint `src/main.js`, execution restricted to signed-in users, and the legacy `documents.read` and `documents.write` scopes used by its Appwrite database API. Set `FOLLOWS_DATABASE_ID` and `FOLLOWS_USERS_COLLECTION_ID` in the function environment.
 

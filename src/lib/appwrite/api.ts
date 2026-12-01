@@ -5,6 +5,7 @@ import { IUpdatePost, INewPost, INewUser, IUpdateUser, PostSaveProgress } from "
 import { normalizeImageUrls } from "./imageUrls";
 import { setPostLike } from "./social";
 import { SignupProfileError } from "../authErrors";
+import { getPostMedia, MediaValidationError, prepareVideo, validateMediaFiles, type PostMediaItem } from "../postMedia";
 
 function withFileViewUrls<T>(value: T): T {
   return normalizeImageUrls(value, appwriteConfig.url);
@@ -181,59 +182,140 @@ export async function signOutAccount() {
 // POSTS
 // ============================================================
 
+function postFileIds(post: { media?: unknown; imageId?: unknown; imageUrl?: unknown; [key: string]: unknown }) {
+  return new Set([
+    post.imageId,
+    ...getPostMedia(post).flatMap((item) => [item.fileId, item.posterId]),
+  ].filter((id): id is string => typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/.test(id)));
+}
+
+async function cleanPostFiles(ids: Iterable<string>, keep: ReadonlySet<string> = new Set()) {
+  for (const id of new Set(ids)) {
+    if (!keep.has(id)) await deleteFile(id);
+  }
+}
+
+async function uploadPostMedia(files: File[], uploadedIds: Set<string>, onProgress?: INewPost["onProgress"]) {
+  validateMediaFiles(files);
+  if (files.length === 0) throw new MediaValidationError("Choose photos or one video for your post.");
+  const video = files[0].type.startsWith("video/");
+  let prepared: Awaited<ReturnType<typeof prepareVideo>> | undefined;
+  if (video) {
+    onProgress?.({ phase: "preparing" });
+    prepared = await prepareVideo(files[0]);
+    validateMediaFiles([prepared.poster]);
+  }
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0) + (prepared?.poster.size ?? 0);
+  let completedBytes = 0;
+  const upload = async (file: File) => {
+    const allocatedId = crypto.randomUUID();
+    // A chunked upload may create its file before the request eventually fails.
+    uploadedIds.add(allocatedId);
+    const uploaded = await uploadFile(file, (progress) => {
+      if (progress.phase !== "uploading") return;
+      const percent = progress.percent === undefined
+        ? completedBytes === 0 ? undefined : completedBytes / totalBytes * 100
+        : (completedBytes + file.size * progress.percent / 100) / totalBytes * 100;
+      onProgress?.({ phase: "uploading", ...(percent === undefined ? {} : { percent }) });
+    }, allocatedId);
+    uploadedIds.delete(allocatedId);
+    uploadedIds.add(uploaded.$id);
+    completedBytes += file.size;
+    const url = getFileView(uploaded.$id);
+    if (!url) throw new Error("Could not create a media URL.");
+    return { fileId: uploaded.$id, url: String(url) };
+  };
+  const media: PostMediaItem[] = [];
+  if (prepared) {
+    const original = await upload(files[0]);
+    const poster = await upload(prepared.poster);
+    media.push({ type: "video", ...original, mimeType: files[0].type,
+      posterId: poster.fileId, posterUrl: poster.url, duration: prepared.duration });
+  } else {
+    for (const file of files) media.push({ type: "image", ...await upload(file), mimeType: file.type });
+  }
+  return media;
+}
+
+function mediaFields(media: PostMediaItem[]) {
+  const first = media[0];
+  const serialized = JSON.stringify(media);
+  if (serialized.length > 6000) {
+    throw new MediaValidationError("Couldn’t attach this media. Choose fewer files and try again.");
+  }
+  return {
+    media: serialized,
+    imageId: first.type === "video" ? first.posterId : first.fileId,
+    imageUrl: first.type === "video" ? first.posterUrl : first.url,
+  };
+}
+
+async function recoverPostWrite(postId: string, media: PostMediaItem[], uploadedIds: Set<string>) {
+  let current;
+  try {
+    current = await databases.getDocument(appwriteConfig.databaseId, appwriteConfig.postCollectionId, postId);
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === 404) {
+      await cleanPostFiles(uploadedIds);
+    }
+    // A failed verification cannot prove that a write was not committed.
+    return undefined;
+  }
+  const actual = getPostMedia(current);
+  if (actual.length === media.length && actual.every((item, index) =>
+    item.fileId === media[index].fileId && item.posterId === media[index].posterId)) {
+    return current;
+  }
+  await cleanPostFiles(uploadedIds, postFileIds(current));
+  return undefined;
+}
+
 // ============================== CREATE POST
 export async function createPost(post: INewPost) {
+  const uploadedIds = new Set<string>();
+  // ID.unique() is a server-side placeholder; use a real client ID so a lost
+  // response can be verified without risking deletion of committed media.
+  const postId = crypto.randomUUID();
+  let media: PostMediaItem[] = [];
+  let writing = false;
   try {
-    // Upload file to appwrite storage
-    const uploadedFile = await uploadFile(post.file[0], post.onProgress);
-
-    if (!uploadedFile) throw Error;
-
-    // Get file url
-    const fileUrl = getFileView(uploadedFile.$id);
-    if (!fileUrl) {
-      await deleteFile(uploadedFile.$id);
-      throw Error;
-    }
-
-    // Convert tags into array
+    media = await uploadPostMedia(post.file, uploadedIds, post.onProgress);
     const tags = post.tags?.replace(/ /g, "").split(",") || [];
-
+    const fields = mediaFields(media);
     post.onProgress?.({ phase: "saving" });
-    // Create post
+    writing = true;
     const newPost = await databases.createDocument(
       appwriteConfig.databaseId,
       appwriteConfig.postCollectionId,
-      ID.unique(),
+      postId,
       {
         creator: post.userId,
         caption: post.caption,
-        imageUrl: fileUrl,
-        imageId: uploadedFile.$id,
+        ...fields,
         location: post.location,
         tags: tags,
       }
     );
 
-    if (!newPost) {
-      await deleteFile(uploadedFile.$id);
-      throw Error;
-    }
-
+    if (!newPost) throw new Error("Post creation failed.");
     return withFileViewUrls(newPost);
   } catch (error) {
-    console.log(error);
+    if (!writing) await cleanPostFiles(uploadedIds);
+    else {
+      const recovered = await recoverPostWrite(postId, media, uploadedIds);
+      if (recovered) return withFileViewUrls(recovered);
+    }
     throw error;
   }
 }
 
 // ============================== UPLOAD FILE
-export async function uploadFile(file: File, onProgress?: (progress: PostSaveProgress) => void) {
+export async function uploadFile(file: File, onProgress?: (progress: PostSaveProgress) => void, fileId = ID.unique()) {
   try {
     onProgress?.({ phase: "uploading" });
     const uploadedFile = await storage.createFile(
       appwriteConfig.storageId,
-      ID.unique(),
+      fileId,
       file,
       undefined,
       (progress) => onProgress?.({
@@ -311,78 +393,61 @@ export async function getPostById(postId?: string) {
 
 // ============================== UPDATE POST
 export async function updatePost(post: IUpdatePost) {
-  const hasFileToUpdate = post.file.length > 0;
-
+  validateMediaFiles(post.file);
+  const uploadedIds = new Set<string>();
+  let oldIds = new Set<string>();
+  let media: PostMediaItem[] = [];
+  let writing = false;
   try {
-    let image = {
-      imageUrl: post.imageUrl,
-      imageId: post.imageId,
-    };
-
-    if (hasFileToUpdate) {
-      // Upload new file to appwrite storage
-      const uploadedFile = await uploadFile(post.file[0], post.onProgress);
-      if (!uploadedFile) throw Error;
-
-      // Get new file url
-      const fileUrl = getFileView(uploadedFile.$id);
-      if (!fileUrl) {
-        await deleteFile(uploadedFile.$id);
-        throw Error;
-      }
-
-      image = { ...image, imageUrl: fileUrl, imageId: uploadedFile.$id };
+    if (post.file.length) {
+      const current = await databases.getDocument(appwriteConfig.databaseId, appwriteConfig.postCollectionId, post.postId);
+      oldIds = postFileIds(current);
+      media = await uploadPostMedia(post.file, uploadedIds, post.onProgress);
     }
-
-    // Convert tags into array
     const tags = post.tags?.replace(/ /g, "").split(",") || [];
-
+    const fields = media.length ? mediaFields(media) : {};
     post.onProgress?.({ phase: "saving" });
-    //  Update post
+    writing = true;
     const updatedPost = await databases.updateDocument(
       appwriteConfig.databaseId,
       appwriteConfig.postCollectionId,
       post.postId,
       {
         caption: post.caption,
-        imageUrl: image.imageUrl,
-        imageId: image.imageId,
+        ...fields,
         location: post.location,
         tags: tags,
       }
     );
 
-    // Failed to update
-    if (!updatedPost) {
-      // Delete new file that has been recently uploaded
-      if (hasFileToUpdate) {
-        await deleteFile(image.imageId);
-      }
-
-      // If no new file uploaded, just throw error
-      throw Error;
-    }
-
-    // Safely delete old file after successful update
-    if (hasFileToUpdate) {
-      await deleteFile(post.imageId);
-    }
-
+    if (!updatedPost) throw new Error("Post update failed.");
+    await cleanPostFiles(oldIds, postFileIds(updatedPost));
     return withFileViewUrls(updatedPost);
   } catch (error) {
-    console.log(error);
+    if (!writing) await cleanPostFiles(uploadedIds);
+    else if (media.length) {
+      const recovered = await recoverPostWrite(post.postId, media, uploadedIds);
+      if (recovered) {
+        await cleanPostFiles(oldIds, postFileIds(recovered));
+        return withFileViewUrls(recovered);
+      }
+    }
     throw error;
   }
 }
 
 // ============================== DELETE POST
 export async function deletePost(postId: string, imageId?: string) {
+  const post = await databases.getDocument(appwriteConfig.databaseId, appwriteConfig.postCollectionId, postId);
   await databases.deleteDocument(
     appwriteConfig.databaseId,
     appwriteConfig.postCollectionId,
     postId
   );
-  if (imageId) await deleteFile(imageId);
+  // The supplied legacy image ID is only a fallback for incomplete old rows.
+  const ids = postFileIds(post);
+  if (ids.size === 0) postFileIds({ imageId }).forEach((id) => ids.add(id));
+  await cleanPostFiles(ids);
 }
 
 // ============================== LIKE / UNLIKE POST

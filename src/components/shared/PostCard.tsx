@@ -2,6 +2,7 @@ import { Models } from "appwrite";
 import { Link } from "react-router-dom";
 
 import PostStats from "./PostStats";
+import PostMedia from "./PostMedia";
 import { multiFormatDateString } from "@/lib/utils";
 import { useUserContext } from "@/context/AuthContext";
 
@@ -73,12 +74,9 @@ const PostCard = ({ post }: PostCardProps) => {
           </ul>
         </div>
 
-        <img
-          src={post.imageUrl || "/assets/icons/profile-placeholder.svg"}
-          alt="post image"
-          className="post-card_img"
-        />
       </Link>
+
+      <PostMedia post={post} imageLink={`/posts/${post.$id}`} />
 
       <PostStats post={post} userId={user.id} />
     </div>

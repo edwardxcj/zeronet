@@ -1,14 +1,30 @@
 import * as z from "zod";
+import { validateMediaFiles } from "../postMedia.ts";
+import { postSaveErrorMessage } from "../postErrors.ts";
 
 const PhotoFiles = z
   .array(
     z.custom<File>(
       (file) =>
-        typeof File !== "undefined" && file instanceof File && file.size > 0,
+        typeof File !== "undefined" && file instanceof File && file.size > 0 && file.type.startsWith("image/"),
       { message: "Choose a valid photo." }
     )
   )
   .max(1, { message: "Choose one photo." });
+
+const MediaFileArray = z.array(z.custom<File>(
+  (file) => typeof File !== "undefined" && file instanceof File && file.size > 0,
+  { message: "Choose a valid photo or video that is not empty." }
+));
+const validatePostMedia = (files: File[], context: z.RefinementCtx) => {
+  if (!files.every((file) => typeof File !== "undefined" && file instanceof File)) return;
+  try {
+    validateMediaFiles(files);
+  } catch (error) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: postSaveErrorMessage(error, "Create") });
+  }
+};
+const MediaFiles = MediaFileArray.superRefine(validatePostMedia);
 
 // ============================================================
 // USER
@@ -67,7 +83,7 @@ export const PostValidation = z.object({
     .string()
     .min(5, { message: "Minimum 5 characters." })
     .max(2200, { message: "Maximum 2,200 caracters" }),
-  file: PhotoFiles,
+  file: MediaFiles,
   location: z
     .string()
     .min(1, { message: "This field is required" })
@@ -76,5 +92,5 @@ export const PostValidation = z.object({
 });
 
 export const CreatePostValidation = PostValidation.extend({
-  file: PhotoFiles.min(1, { message: "Choose a photo for your post." }),
+  file: MediaFileArray.min(1, { message: "Choose photos or a video for your post." }).superRefine(validatePostMedia),
 });

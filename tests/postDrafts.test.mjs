@@ -63,6 +63,86 @@ test("drafts restore text and the image bytes/name/type after a structured-clone
   assert.deepEqual(new Uint8Array(await restored.file[0].arrayBuffer()), new Uint8Array([0, 1, 2, 255]));
 });
 
+test("multi-photo drafts retain every image and its selected order across a page reload", async () => {
+  const storage = memoryStorage();
+  const original = values();
+  original.file.push(
+    new File(["second image"], "second.png", { type: "image/png", lastModified: 1730000000001 }),
+    new File(["third image"], "third.webp", { type: "image/webp", lastModified: 1730000000002 }),
+  );
+  await createDraftRepository(storage).save(scope, original);
+  assert.equal(storage.records.get(draftKey(scope)).version, 2);
+  const restored = await createDraftRepository(storage).load(scope);
+  assert.deepEqual(restored.file.map((file) => file.name), ["night.jpg", "second.png", "third.webp"]);
+  for (let index = 0; index < original.file.length; index++) {
+    assert.equal(restored.file[index].type, original.file[index].type);
+    assert.equal(restored.file[index].lastModified, original.file[index].lastModified);
+    assert.deepEqual(await restored.file[index].arrayBuffer(), await original.file[index].arrayBuffer());
+  }
+});
+
+test("reordering or removing later photos marks the draft changed even when the first photo stays the same", async (t) => {
+  const storage = memoryStorage();
+  const repository = createDraftRepository(storage);
+  const controller = new PostDraftController(scope, empty(), repository);
+  t.after(() => controller.dispose());
+  await controller.restore();
+  const initial = values();
+  const second = new File(["second"], "second.jpg", { type: "image/jpeg" });
+  const third = new File(["third"], "third.jpg", { type: "image/jpeg" });
+  initial.file.push(second, third);
+  controller.change(initial);
+  await controller.flush();
+
+  controller.change({ ...initial, file: [initial.file[0], third, second] });
+  assert.equal(controller.getSnapshot().unsaved, true);
+  await controller.flush();
+  assert.deepEqual((await repository.load(scope)).file.map((file) => file.name), ["night.jpg", "third.jpg", "second.jpg"]);
+
+  controller.change({ ...initial, file: [initial.file[0], third] });
+  assert.equal(controller.getSnapshot().unsaved, true);
+  await controller.flush();
+  assert.deepEqual((await repository.load(scope)).file.map((file) => file.name), ["night.jpg", "third.jpg"]);
+});
+
+test("a video draft restores video bytes, filename and MIME without depending on a temporary URL", async () => {
+  const storage = memoryStorage();
+  const video = new File([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])], "clip.mp4", {
+    type: "video/mp4", lastModified: 1730000000100,
+  });
+  await createDraftRepository(storage).save(scope, { ...values(), file: [video] });
+  const restored = (await createDraftRepository(storage).load(scope)).file;
+  assert.equal(restored.length, 1);
+  assert.equal(restored[0].name, "clip.mp4");
+  assert.equal(restored[0].type, "video/mp4");
+  assert.equal(restored[0].lastModified, video.lastModified);
+  assert.deepEqual(await restored[0].arrayBuffer(), await video.arrayBuffer());
+});
+
+test("version-one image drafts restore and migrate on the next save without losing their revision", async () => {
+  const storage = memoryStorage();
+  const original = values("Existing single-photo draft");
+  const image = original.file[0];
+  storage.records.set(draftKey(scope), {
+    version: 1,
+    revision: "legacy-revision",
+    accountId: scope.accountId,
+    postId: null,
+    caption: original.caption,
+    location: original.location,
+    tags: original.tags,
+    image: { data: image, name: image.name, type: image.type, lastModified: image.lastModified },
+  });
+  const repository = createDraftRepository(storage);
+  const restored = await repository.loadWithRevision(scope);
+  assert.equal(restored.revision, "legacy-revision");
+  assert.equal(restored.values.caption, original.caption);
+  assert.deepEqual(await restored.values.file[0].arrayBuffer(), await image.arrayBuffer());
+  const revision = await repository.save(scope, restored.values);
+  assert.equal(storage.records.get(draftKey(scope)).version, 2);
+  assert.equal((await repository.loadWithRevision(scope)).revision, revision);
+});
+
 test("account and create/edit draft scopes stay isolated even with separator-like IDs", async () => {
   const storage = memoryStorage();
   const repository = createDraftRepository(storage);
@@ -84,9 +164,21 @@ test("malformed or wrongly scoped records cannot restore another account's conte
   const wrong = storage.records.get(draftKey({ accountId: "other" }));
   storage.records.set(draftKey(scope), wrong);
   await assert.rejects(repository.load(scope), /could not be restored/);
-  storage.records.set(draftKey(scope), { ...wrong, accountId: scope.accountId, image: { data: "not a Blob" } });
+  storage.records.set(draftKey(scope), { ...wrong, accountId: scope.accountId, files: [{ data: "not a Blob" }] });
   await assert.rejects(repository.load(scope), /could not be restored/);
   assert.equal(storage.records.has(draftKey(scope)), true);
+});
+
+test("a malformed multi-file record is kept for recovery and never partially restored", async () => {
+  const storage = memoryStorage();
+  const repository = createDraftRepository(storage);
+  await repository.save(scope, values());
+  const valid = storage.records.get(draftKey(scope));
+  for (const files of [null, {}, [valid.files[0], null], [{ ...valid.files[0], lastModified: Infinity }]]) {
+    storage.records.set(draftKey(scope), { ...valid, files });
+    await assert.rejects(repository.load(scope), /could not be restored/);
+    assert.equal(storage.records.has(draftKey(scope)), true);
+  }
 });
 
 test("a failed save retains current data and the earlier durable draft until explicit retry", async (t) => {

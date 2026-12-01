@@ -8,6 +8,7 @@ import Loader from "@/components/shared/Loader";
 import PostStats from "@/components/shared/PostStats";
 import GridPostList from "@/components/shared/GridPostList";
 import Comments from "@/components/shared/Comments";
+import PostMedia from "@/components/shared/PostMedia";
 
 import {
   useGetPostById,
@@ -136,7 +137,7 @@ const PostDetails = () => {
       </div>
 
       <div className="post_details-card">
-        <img src={post.imageUrl} alt="Post image" className="post_details-img" />
+        <PostMedia post={post} variant="detail" />
 
         <div className="post_details-info">
           <div className="flex-between w-full">
