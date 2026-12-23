@@ -2,11 +2,18 @@
 
 **A responsive photo and short-video sharing app built with React, TypeScript, and Appwrite.**
 
-Share photos and short videos, discover what others are publishing, and bookmark your favorites. ZeroNet pairs a dark interface with a desktop sidebar and mobile navigation.
+Publish up to six photos or a 60-second video in one post. Save a draft on your device, follow creators and pick up where you left off in the feed.
 
 **[Open the live demo](https://zeronet.vercel.app/)** · [Features](#features) · [Run locally](#run-locally)
 
+[![ZeroNet sign-in page with a neon street at night](docs/images/sign-in.jpg)](https://zeronet.vercel.app/)
+
+<details>
+<summary>See the signed-in feed</summary>
+
 ![ZeroNet desktop interface with the photo feed and creator cards](https://github.com/edwardxcj/zeronet/assets/54835538/8fe47cfa-c6d9-4ad8-98e5-cd0c005eaa63)
+
+</details>
 
 ## Features
 
