@@ -17,6 +17,7 @@ import {
 } from "@/lib/react-query/queriesAndMutations";
 import { multiFormatDateString } from "@/lib/utils";
 import { useUserContext } from "@/context/AuthContext";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 const PostDetails = () => {
   const navigate = useNavigate();
@@ -95,6 +96,7 @@ const PostDetails = () => {
   const creatorInfo = (
     <>
       <img
+        crossOrigin={appwriteMediaCrossOrigin(creator?.imageUrl)}
         src={creator?.imageUrl || "/assets/icons/profile-placeholder.svg"}
         alt=""
         className="w-8 h-8 lg:w-12 lg:h-12 rounded-full"

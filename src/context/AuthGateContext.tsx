@@ -25,6 +25,13 @@ type AuthRequest = {
 };
 const AuthGateContext = createContext<{ requestAuth: (options?: AuthGateOptions) => boolean }>({ requestAuth: () => false });
 
+function authIntent(intent: string | undefined) {
+  const text = intent?.trim();
+  if (!text) return undefined;
+  if (/^(?:log in|sign in|sign up)\b/i.test(text)) return text;
+  return `Log in to ${text.charAt(0).toLowerCase()}${text.slice(1).replace(/[.!?]+$/, "")}.`;
+}
+
 function AuthDialog({ request, onClose, onSuccess }: {
   request: AuthRequest;
   onClose: () => void;
@@ -106,7 +113,7 @@ export function AuthGateProvider({ children }: { children: ReactNode }) {
     const redirectTo = safeReturnTo(options.redirectTo);
     const next: AuthRequest = {
       id: ++sequence.current,
-      intent: options.intent,
+      intent: authIntent(options.intent),
       redirectTo,
       returnTo: redirectTo ?? safeReturnTo(current.pathname + current.search + current.hash) ?? "/",
       locationKey: current.key,

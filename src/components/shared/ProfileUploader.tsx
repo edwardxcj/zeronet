@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useDropzone } from "react-dropzone";
 
 import { convertFileToUrl } from "@/lib/utils";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 type ProfileUploaderProps = {
   fieldChange: (files: File[]) => void;
@@ -39,6 +40,7 @@ const ProfileUploader = ({ fieldChange, mediaUrl }: ProfileUploaderProps) => {
 
       <div className="cursor-pointer flex-center gap-4">
         <img
+          crossOrigin={appwriteMediaCrossOrigin(fileUrl)}
           src={fileUrl || "/assets/icons/profile-placeholder.svg"}
           alt="image"
           className="h-24 w-24 rounded-full object-cover object-top"

@@ -20,6 +20,7 @@ import FollowButton from "@/components/shared/FollowButton";
 import Loader from "@/components/shared/Loader";
 import GridPostList from "@/components/shared/GridPostList";
 import { relationshipDocuments } from "@/lib/appwrite/relationships";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 interface StabBlockProps {
   value: string | number;
@@ -82,6 +83,7 @@ const Profile = () => {
       <div className="profile-inner_container">
         <div className="flex xl:flex-row flex-col max-xl:items-center flex-1 gap-7">
           <img
+            crossOrigin={appwriteMediaCrossOrigin(currentUser.imageUrl)}
             src={
               currentUser.imageUrl || "/assets/icons/profile-placeholder.svg"
             }

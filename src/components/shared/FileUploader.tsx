@@ -11,6 +11,7 @@ import {
   type PostMediaItem,
 } from "@/lib/postMedia";
 import { postSaveErrorMessage } from "@/lib/postErrors";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 import { Button } from "../ui/button";
 
 type FileUploaderProps = {
@@ -205,8 +206,8 @@ const FileUploader = ({ fieldChange, mediaUrl, currentMedia, files, disabled = f
           <p className="small-medium text-light-2">Current media</p>
           <div className={`grid gap-3 ${existingMedia.some((item) => item.type === "video") ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"}`}>
             {existingMedia.map((item, index) => item.type === "video"
-              ? <video key={`${item.fileId}:${index}`} src={item.url} poster={item.posterUrl} controls playsInline preload="metadata" aria-label="Current post video" className="max-h-96 w-full rounded-xl bg-black" />
-              : <img key={`${item.fileId}:${index}`} src={item.url} alt={`Current photo ${index + 1}`} className="aspect-square w-full rounded-xl object-cover" />)}
+              ? <video key={`${item.fileId}:${index}`} crossOrigin={appwriteMediaCrossOrigin(item.url)} src={item.url} poster={item.posterUrl} controls playsInline preload="metadata" aria-label="Current post video" className="max-h-96 w-full rounded-xl bg-black" />
+              : <img key={`${item.fileId}:${index}`} crossOrigin={appwriteMediaCrossOrigin(item.url)} src={item.url} alt={`Current photo ${index + 1}`} className="aspect-square w-full rounded-xl object-cover" />)}
           </div>
           <p className="small-regular text-light-3">Your current media stays unless you select replacement files.</p>
         </div>

@@ -5,6 +5,7 @@ import PostStats from "./PostStats";
 import PostMedia from "./PostMedia";
 import { multiFormatDateString } from "@/lib/utils";
 import { useUserContext } from "@/context/AuthContext";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 type PostCardProps = {
   post: Models.Document;
@@ -24,6 +25,7 @@ const PostCard = ({ post }: PostCardProps) => {
         <div className="flex items-center gap-3">
           <Link to={`/profile/${post.creator.$id}`}>
             <img
+              crossOrigin={appwriteMediaCrossOrigin(post.creator?.imageUrl)}
               src={
                 post.creator?.imageUrl ||
                 "/assets/icons/profile-placeholder.svg"

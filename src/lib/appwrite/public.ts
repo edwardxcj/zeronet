@@ -1,9 +1,9 @@
-import { AppwriteException, Functions, type Models } from "appwrite";
+import { AppwriteException, type Models } from "appwrite";
 import { z } from "zod";
-import { appwriteConfig, client } from "./config";
+import { appwriteConfig } from "./config";
 import { normalizeImageUrls } from "./imageUrls";
+import { executeAnonymous } from "./anonymous";
 
-const functions = new Functions(client);
 const documentId = z.string().min(1);
 const profile = z.object({
   $id: documentId,
@@ -36,7 +36,7 @@ type PublicRequest =
   | { action: "publicPeople"; cursor?: string; limit?: number };
 
 async function execute(request: PublicRequest): Promise<unknown> {
-  const result = await functions.createExecution("zeronet-follows", JSON.stringify(request), false, "/", "POST", { "content-type": "application/json" });
+  const result = await executeAnonymous(request);
   if (result.status !== "completed" || result.responseStatusCode < 200 || result.responseStatusCode >= 300) {
     throw new AppwriteException("This public content could not be loaded. Try again.", result.responseStatusCode);
   }

@@ -4,6 +4,7 @@ import PostStats from "./PostStats";
 import { useUserContext } from "@/context/AuthContext";
 import { relationshipDocuments } from "@/lib/appwrite/relationships";
 import { getPostMedia } from "@/lib/postMedia";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 import { Layers, Play } from "lucide-react";
 
 type GridPostListProps = {
@@ -26,11 +27,13 @@ const GridPostList = ({
         const first = media[0];
         const isVideo = first?.type === "video";
         const duration = first?.duration;
+        const coverUrl = (isVideo ? first.posterUrl : first?.url) || post.imageUrl;
         return (
         <li key={post.$id} className="relative min-w-0 h-80">
           <Link to={`/posts/${post.$id}`} className="grid-post_link">
             <img
-              src={(isVideo ? first.posterUrl : first?.url) || post.imageUrl}
+              crossOrigin={appwriteMediaCrossOrigin(coverUrl)}
+              src={coverUrl}
               alt="post"
               loading="lazy"
               className="h-full w-full object-cover"
@@ -45,6 +48,7 @@ const GridPostList = ({
             {showUser && (
               <div className="flex w-full min-w-0 items-center gap-2.5">
                 <img
+                  crossOrigin={appwriteMediaCrossOrigin(post.creator?.imageUrl)}
                   src={
                     post.creator?.imageUrl ||
                     "/assets/icons/profile-placeholder.svg"

@@ -83,6 +83,173 @@ test("failed login rejects the real error and shows a safe actionable message", 
   assert.doesNotMatch(message, /private upstream/);
 });
 
+function fallbackStorageFixture(t) {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const values = new Map([["cookieFallback", "obsolete-session"], ["unrelated-preference", "keep"]]);
+  const removed = [];
+  const localStorage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => { removed.push(key); values.delete(key); },
+  };
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { location: { origin: "https://zeronet.example.test" }, localStorage },
+  });
+  t.after(() => {
+    if (descriptor) Object.defineProperty(globalThis, "window", descriptor);
+    else delete globalThis.window;
+  });
+  return { values, removed, localStorage };
+}
+
+test("login recovers a confirmed blocked current session and retries the entered credentials once", async (t) => {
+  const fallback = fallbackStorageFixture(t);
+  const blocked = { code: 403, type: "user_blocked" };
+  const calls = [];
+  let attempts = 0;
+  const api = await loadAuthApi(t, {
+    account: {
+      createEmailSession: async (...credentials) => {
+        calls.push(["signin", ...credentials]);
+        if (++attempts === 1) throw blocked;
+        assert.equal(fallback.values.has("cookieFallback"), false);
+        return { $id: "valid-session" };
+      },
+      get: async () => { calls.push(["account"]); throw blocked; },
+      deleteSession: async (id) => { calls.push(["logout", id]); return {}; },
+    },
+  });
+  assert.deepEqual(await api.signInAccount({ email: "valid@example.test", password: "valid-password" }), { $id: "valid-session" });
+  assert.deepEqual(calls, [
+    ["signin", "valid@example.test", "valid-password"], ["account"], ["logout", "current"],
+    ["signin", "valid@example.test", "valid-password"],
+  ]);
+  assert.deepEqual(fallback.removed, ["cookieFallback"]);
+  assert.equal(fallback.values.get("unrelated-preference"), "keep");
+});
+
+test("a blocked-session logout rejection permits one fallback recovery but never loops around a blocked account", async (t) => {
+  const fallback = fallbackStorageFixture(t);
+  const blocked = { code: 403, type: "user_blocked" };
+  const retriedFailure = { code: 403, type: "user_blocked", message: "still blocked" };
+  let attempts = 0;
+  let reads = 0;
+  let logouts = 0;
+  const api = await loadAuthApi(t, {
+    account: {
+      createEmailSession: async () => { throw ++attempts === 1 ? blocked : retriedFailure; },
+      get: async () => { reads++; throw blocked; },
+      deleteSession: async (id) => { assert.equal(id, "current"); logouts++; throw blocked; },
+    },
+  });
+  await assert.rejects(api.signInAccount({ email: "blocked@example.test", password: "password" }), (error) => error === retriedFailure);
+  assert.equal(attempts, 2);
+  assert.equal(reads, 1);
+  assert.equal(logouts, 1);
+  assert.deepEqual(fallback.removed, ["cookieFallback"]);
+});
+
+test("a genuinely blocked requested account with no current session is not retried or cleared", async (t) => {
+  const fallback = fallbackStorageFixture(t);
+  const blocked = { code: 403, type: "user_blocked" };
+  let attempts = 0;
+  let logouts = 0;
+  const api = await loadAuthApi(t, {
+    account: {
+      createEmailSession: async () => { attempts++; throw blocked; },
+      get: async () => { throw { code: 401, type: "general_unauthorized_scope" }; },
+      deleteSession: async () => { logouts++; },
+    },
+  });
+  await assert.rejects(api.signInAccount({ email: "blocked@example.test", password: "password" }), (error) => error === blocked);
+  assert.equal(attempts, 1);
+  assert.equal(logouts, 0);
+  assert.deepEqual(fallback.removed, []);
+  assert.equal(fallback.values.get("cookieFallback"), "obsolete-session");
+});
+
+test("a healthy current account or an inconclusive session read cannot trigger blocked-session cleanup", async (t) => {
+  const fallback = fallbackStorageFixture(t);
+  const blocked = { code: 403, type: "user_blocked" };
+  for (const current of [
+    async () => ({ $id: "healthy-account", email: "other@example.test" }),
+    async () => { throw new TypeError("Network unavailable"); },
+    async () => { throw { code: 403, type: "unrelated_failure" }; },
+  ]) {
+    let attempts = 0;
+    const api = await loadAuthApi(t, {
+      account: {
+        createEmailSession: async () => { attempts++; throw blocked; },
+        get: current,
+        deleteSession: async () => { assert.fail("An unconfirmed blocked session must not be deleted"); },
+      },
+    });
+    await assert.rejects(api.signInAccount({ email: "blocked@example.test", password: "password" }), (error) => error === blocked);
+    assert.equal(attempts, 1);
+  }
+  assert.deepEqual(fallback.removed, []);
+});
+
+test("password errors, network failures and unknown login errors never trigger session cleanup or extra attempts", async (t) => {
+  const fallback = fallbackStorageFixture(t);
+  for (const failure of [
+    { code: 401, type: "user_invalid_credentials" },
+    new TypeError("Network unavailable"),
+    { code: 500, type: "general_unknown" },
+    { code: 401, type: "user_blocked" },
+  ]) {
+    let attempts = 0;
+    const api = await loadAuthApi(t, {
+      account: {
+        createEmailSession: async () => { attempts++; throw failure; },
+        get: async () => { assert.fail("An unrelated login failure must not inspect or clear the session"); },
+        deleteSession: async () => { assert.fail("An unrelated login failure must not delete the session"); },
+      },
+    });
+    await assert.rejects(api.signInAccount({ email: "test@example.test", password: "password" }), (error) => error === failure);
+    assert.equal(attempts, 1);
+  }
+  assert.deepEqual(fallback.removed, []);
+});
+
+test("an unrelated logout failure preserves fallback data and stops credential recovery", async (t) => {
+  const fallback = fallbackStorageFixture(t);
+  const blocked = { code: 403, type: "user_blocked" };
+  const failure = new TypeError("Connection interrupted");
+  let attempts = 0;
+  const api = await loadAuthApi(t, {
+    account: {
+      createEmailSession: async () => { attempts++; throw blocked; },
+      get: async () => { throw blocked; },
+      deleteSession: async () => { throw failure; },
+    },
+  });
+  await assert.rejects(api.signInAccount({ email: "test@example.test", password: "password" }), (error) => error === failure);
+  assert.equal(attempts, 1);
+  assert.deepEqual(fallback.removed, []);
+});
+
+test("blocked-session cleanup does not remove fallback data replaced by another session during logout", async (t) => {
+  const fallback = fallbackStorageFixture(t);
+  const blocked = { code: 403, type: "user_blocked" };
+  let attempts = 0;
+  const api = await loadAuthApi(t, {
+    account: {
+      createEmailSession: async () => {
+        if (++attempts === 1) throw blocked;
+        return { $id: "valid-session" };
+      },
+      get: async () => { throw blocked; },
+      deleteSession: async () => { fallback.localStorage.setItem("cookieFallback", "new-session"); },
+    },
+  });
+  await api.signInAccount({ email: "test@example.test", password: "password" });
+  assert.equal(attempts, 2);
+  assert.equal(fallback.values.get("cookieFallback"), "new-session");
+  assert.deepEqual(fallback.removed, []);
+});
+
 test("a profile write failure preserves the created account and retries only profile setup", async (t) => {
   let accountCreates = 0;
   let writes = 0;

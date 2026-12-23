@@ -8,6 +8,7 @@ import { useUserContext } from "@/context/AuthContext";
 import { useAuthGate } from "@/context/AuthGateContext";
 import { useToast } from "@/components/ui/use-toast";
 import NotificationLink from "./NotificationLink";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 const LeftSidebar = () => {
   const { pathname } = useLocation();
@@ -46,6 +47,7 @@ const LeftSidebar = () => {
         {isAuthenticated && user.id ? (
         <Link to={`/profile/${user.id}`} className="flex min-w-0 gap-3 items-center">
           <img
+            crossOrigin={appwriteMediaCrossOrigin(user.imageUrl)}
             src={user.imageUrl || "/assets/icons/profile-placeholder.svg"}
             alt="profile"
             className="h-14 w-14 shrink-0 rounded-full object-cover"

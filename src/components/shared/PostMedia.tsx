@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getPostMedia } from "@/lib/postMedia";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 type PostMediaProps = {
   post: { [key: string]: unknown; media?: unknown; imageId?: unknown; imageUrl?: unknown };
@@ -32,7 +33,7 @@ const PostMedia = ({ post, className = "", variant = "feed", imageLink }: PostMe
     return () => { element.pause(); observer?.disconnect(); window.removeEventListener("zeronet-video-play", stopOtherVideo); };
   }, [selected?.url]);
   if (!selected) return null;
-  const image = <img src={selected.url} alt={`Post photo ${index + 1} of ${items.length}`} loading="lazy" className="h-full w-full object-contain" />;
+  const image = <img crossOrigin={appwriteMediaCrossOrigin(selected.url)} src={selected.url} alt={`Post photo ${index + 1} of ${items.length}`} loading="lazy" className="h-full w-full object-contain" />;
   const arrowClass = "absolute top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:invisible";
   return (
     <div className={`${variant === "detail" ? "post_details-img" : "post-card_img"} relative min-w-0 shrink-0 overflow-hidden bg-dark-1 ${className}`}
@@ -54,7 +55,7 @@ const PostMedia = ({ post, className = "", variant = "feed", imageLink }: PostMe
       }}
       onClickCapture={(event) => { if (suppressClick.current) { event.preventDefault(); suppressClick.current = false; } }}>
       {selected.type === "video" ? <>
-        <video key={selected.url} ref={video} src={selected.url} poster={selected.posterUrl} controls playsInline muted preload="none" aria-label="Post video" className="h-full w-full object-contain"
+        <video key={selected.url} ref={video} crossOrigin={appwriteMediaCrossOrigin(selected.url)} src={selected.url} poster={selected.posterUrl} controls playsInline muted preload="none" aria-label="Post video" className="h-full w-full object-contain"
           onPlay={() => window.dispatchEvent(new CustomEvent("zeronet-video-play", { detail: video.current }))} onError={() => setFailed(true)}>
           Your browser cannot play this video.
         </video>

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { appwriteConfig, client } from "./config";
 import { normalizeImageUrls } from "./imageUrls";
+import { executeAnonymous } from "./anonymous";
 
 const functions = new Functions(client);
 const publicProfile = z.object({
@@ -52,8 +53,8 @@ type SocialRequest =
   | { action: "markNotificationRead"; id: string }
   | { action: "markAllNotificationsRead" };
 
-async function executeSocial(request: SocialRequest): Promise<unknown> {
-  const result = await functions.createExecution(
+async function executeSocial(request: SocialRequest, anonymous = false): Promise<unknown> {
+  const result = anonymous ? await executeAnonymous(request) : await functions.createExecution(
     "zeronet-follows",
     JSON.stringify(request),
     false,
@@ -87,22 +88,22 @@ const commentsPage = z.object({
   nextCursor: z.string().nullable(),
 });
 
-export async function getCommentCount(postId: string) {
+export async function getCommentCount(postId: string, anonymous = false) {
   return z.object({ count: z.number().int().nonnegative() }).parse(
-    await executeSocial({ action: "commentCount", postId })
+    await executeSocial({ action: "commentCount", postId }, anonymous)
   );
 }
 
-export async function listComments(postId: string, rootId?: string, cursor?: string) {
+export async function listComments(postId: string, rootId?: string, cursor?: string, anonymous = false) {
   const response = commentsPage.parse(
-    await executeSocial({ action: "listComments", postId, rootId, cursor })
+    await executeSocial({ action: "listComments", postId, rootId, cursor }, anonymous)
   );
   return normalizeImageUrls(response, appwriteConfig.url);
 }
 
-export async function getComment(commentId: string) {
+export async function getComment(commentId: string, anonymous = false) {
   const { comment } = z.object({ comment: commentSchema }).parse(
-    await executeSocial({ action: "getComment", commentId })
+    await executeSocial({ action: "getComment", commentId }, anonymous)
   );
   return normalizeImageUrls(comment, appwriteConfig.url);
 }
@@ -127,8 +128,8 @@ export async function deleteComment(commentId: string) {
 
 const likesResponse = z.object({ postId: z.string(), likes: z.array(z.string()) });
 
-export async function getPostLikes(postId: string) {
-  return likesResponse.parse(await executeSocial({ action: "getLikes", postId }));
+export async function getPostLikes(postId: string, anonymous = false) {
+  return likesResponse.parse(await executeSocial({ action: "getLikes", postId }, anonymous));
 }
 
 export async function setPostLike(postId: string, shouldLike: boolean) {

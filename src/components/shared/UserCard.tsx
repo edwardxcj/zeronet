@@ -4,6 +4,7 @@ import { useInView } from "react-intersection-observer";
 
 import { useGetFollow } from "@/lib/react-query/follows";
 import FollowButton from "./FollowButton";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 type UserCardProps = {
   user: Models.Document;
@@ -21,6 +22,7 @@ const UserCard = ({ user }: UserCardProps) => {
     <article ref={ref} className="user-card">
       <Link to={`/profile/${user.$id}`} className="flex-center w-full flex-col gap-4">
         <img
+          crossOrigin={appwriteMediaCrossOrigin(user.imageUrl)}
           src={user.imageUrl || "/assets/icons/profile-placeholder.svg"}
           alt=""
           className="rounded-full w-14 h-14"

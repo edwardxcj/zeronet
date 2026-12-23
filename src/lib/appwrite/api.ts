@@ -96,10 +96,54 @@ export async function completeSignupProfile(
 }
 
 // ============================== SIGN IN
+function isBlockedUserError(error: unknown) {
+  return !!error && typeof error === "object" &&
+    "code" in error && error.code === 403 &&
+    "type" in error && error.type === "user_blocked";
+}
+
 export async function signInAccount(user: { email: string; password: string }) {
   try {
     return await account.createEmailSession(user.email, user.password);
   } catch (error) {
+    if (isBlockedUserError(error)) {
+      let currentSessionBlocked = false;
+      try {
+        await account.get();
+      } catch (currentError) {
+        currentSessionBlocked = isBlockedUserError(currentError);
+      }
+
+      // A blocked requested account alone is not evidence of a stale session.
+      // Recover only when reading the existing session independently confirms it.
+      if (currentSessionBlocked) {
+        let fallbackStorage: Storage | undefined;
+        let fallbackSnapshot: string | null | undefined;
+        try {
+          if (typeof window !== "undefined") {
+            fallbackStorage = window.localStorage;
+            fallbackSnapshot = fallbackStorage?.getItem("cookieFallback");
+          }
+        } catch { /* Storage can be unavailable in restricted browsers. */ }
+
+        try {
+          await account.deleteSession("current");
+        } catch (logoutError) {
+          // Some servers reject even logout for this already blocked session.
+          // Transport and unrelated failures must not become a credential retry.
+          if (!isBlockedUserError(logoutError)) throw logoutError;
+        }
+        try {
+          if (fallbackStorage && fallbackSnapshot !== undefined &&
+            fallbackStorage.getItem("cookieFallback") === fallbackSnapshot) {
+            fallbackStorage.removeItem("cookieFallback");
+          }
+        } catch { /* Server logout may still have cleared the session cookie. */ }
+
+        // This direct call is deliberately outside a recursive recovery loop.
+        return account.createEmailSession(user.email, user.password);
+      }
+    }
     if (
       error &&
       typeof error === "object" &&

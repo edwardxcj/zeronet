@@ -11,6 +11,7 @@ import {
   useNotifications,
 } from "@/lib/react-query/social";
 import { cn, multiFormatDateString } from "@/lib/utils";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 const activity = {
   follow: "started following you.",
@@ -133,6 +134,7 @@ const Notifications = () => {
               markNotification(notification.$id, notification.read);
             const avatar = (
               <img
+                crossOrigin={appwriteMediaCrossOrigin(actor?.imageUrl)}
                 src={actor?.imageUrl || "/assets/icons/profile-placeholder.svg"}
                 alt=""
                 className="h-11 w-11 rounded-full object-cover"

@@ -110,3 +110,18 @@ test("private routes cannot mount their content until session discovery and auth
   assert.equal(f.render(RequireAuth).type, "private-outlet");
   assert.deepEqual(f.requests, []);
 });
+
+test("dialog intent fragments become complete login prompts while existing prompts stay intact", async (t) => {
+  const { f, AuthGateProvider } = await fixture(t);
+  for (const [intent, expected] of [
+    ["view your saved posts", "Log in to view your saved posts."],
+    ["like this post", "Log in to like this post."],
+    [" Follow this creator. ", "Log in to follow this creator."],
+    ["Sign in to see posts from people you follow.", "Sign in to see posts from people you follow."],
+    ["Log in to continue to this page.", "Log in to continue to this page."],
+    [undefined, undefined],
+  ]) {
+    f.render(AuthGateProvider).props.value.requestAuth({ intent });
+    assert.equal(f.render(AuthGateProvider).props.children[1].props.request.intent, expected);
+  }
+});

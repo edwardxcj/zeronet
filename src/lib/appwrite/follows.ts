@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { appwriteConfig, client } from "./config";
 import { normalizeImageUrls } from "./imageUrls";
+import { executeAnonymous } from "./anonymous";
 
 const functions = new Functions(client);
 const followFunctionId = "zeronet-follows";
@@ -30,8 +31,8 @@ const followResponse = z.object({
 
 export type FollowState = z.infer<typeof followResponse>;
 
-async function executeFollow(request: FollowRequest): Promise<unknown> {
-  const result = await functions.createExecution(
+async function executeFollow(request: FollowRequest, anonymous = false): Promise<unknown> {
+  const result = anonymous ? await executeAnonymous(request) : await functions.createExecution(
     followFunctionId,
     JSON.stringify(request),
     false,
@@ -54,9 +55,9 @@ async function executeFollow(request: FollowRequest): Promise<unknown> {
   return JSON.parse(result.responseBody);
 }
 
-export async function getFollow(targetId: string, includeCounts: boolean) {
+export async function getFollow(targetId: string, includeCounts: boolean, anonymous = false) {
   const state = followResponse.parse(
-    await executeFollow({ action: "get", targetId, includeCounts })
+    await executeFollow({ action: "get", targetId, includeCounts }, anonymous)
   );
   if (includeCounts && !state.counts) {
     throw new Error("The follow response did not include counts.");
@@ -94,8 +95,9 @@ const connectionsResponse = z.object({
 export async function listConnections(
   targetId: string,
   direction: ConnectionDirection,
-  cursor?: string
+  cursor?: string,
+  anonymous = false
 ) {
-  const response = await executeFollow({ action: "listConnections", targetId, direction, cursor });
+  const response = await executeFollow({ action: "listConnections", targetId, direction, cursor }, anonymous);
   return normalizeImageUrls(connectionsResponse.parse(response), appwriteConfig.url);
 }

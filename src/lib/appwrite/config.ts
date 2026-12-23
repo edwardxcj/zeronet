@@ -1,7 +1,12 @@
 import { Client, Account, Databases, Storage, Avatars } from "appwrite";
 
 export const appwriteConfig = {
-  url: import.meta.env.VITE_APPWRITE_URL,
+  // This project lives in Frankfurt. Keep old environment values and stored
+  // media links on the regional endpoint instead of the legacy global alias.
+  url: import.meta.env.VITE_APPWRITE_URL?.replace(
+    /^https:\/\/cloud\.appwrite\.io\/v1\/?$/,
+    "https://fra.cloud.appwrite.io/v1"
+  ),
   projectId: import.meta.env.VITE_APPWRITE_PROJECT_ID,
   databaseId: import.meta.env.VITE_APPWRITE_DATABASE_ID,
   storageId: import.meta.env.VITE_APPWRITE_STORAGE_ID,

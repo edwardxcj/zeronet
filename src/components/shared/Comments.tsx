@@ -16,6 +16,7 @@ import {
 } from "@/lib/react-query/social";
 import { multiFormatDateString } from "@/lib/utils";
 import Loader from "./Loader";
+import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 function RequestError({
   message,
@@ -81,6 +82,7 @@ function CommentCard({
   const author = (
     <>
       <img
+        crossOrigin={appwriteMediaCrossOrigin(comment.author?.imageUrl)}
         src={comment.author?.imageUrl || "/assets/icons/profile-placeholder.svg"}
         alt=""
         width={32}

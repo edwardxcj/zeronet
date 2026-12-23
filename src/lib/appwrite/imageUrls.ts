@@ -19,6 +19,17 @@ export function getFileViewUrl(imageUrl: string, endpoint: string): string {
     const url = new URL(imageUrl);
     const base = new URL(endpoint);
     const basePath = base.pathname.replace(/\/+$/, "");
+    const legacyPath = url.pathname.startsWith("/v1/") ? url.pathname.slice(3) : "";
+    const legacyAsset = /^\/storage\/buckets\/[^/]+\/files\/[^/]+\/(?:preview|view|download)$/.test(legacyPath) ||
+      /^\/avatars\/[^/]+(?:\/[^/]+)*$/.test(legacyPath);
+    let migrated = false;
+    // Only this verified old-host -> regional-host mapping is authorized. Never
+    // send another project's/custom host URLs to the configured endpoint.
+    if (base.origin === "https://fra.cloud.appwrite.io" && basePath === "/v1" &&
+      url.origin === "https://cloud.appwrite.io" && !url.username && !url.password && legacyAsset) {
+      url.host = base.host;
+      migrated = true;
+    }
 
     if (
       url.origin !== base.origin ||
@@ -27,7 +38,7 @@ export function getFileViewUrl(imageUrl: string, endpoint: string): string {
         url.pathname.slice(basePath.length)
       )
     ) {
-      return imageUrl;
+      return migrated ? url.toString() : imageUrl;
     }
 
     url.pathname = url.pathname.replace(/\/preview$/, "/view");
@@ -39,6 +50,28 @@ export function getFileViewUrl(imageUrl: string, endpoint: string): string {
   } catch {
     return imageUrl;
   }
+}
+
+function normalizeMedia(value: unknown, endpoint: string): unknown {
+  let media = value;
+  if (typeof value === "string") {
+    try { media = JSON.parse(value); } catch { return value; }
+  }
+  if (!Array.isArray(media)) return value;
+  let changed = false;
+  const normalized = media.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item) ||
+      !["image", "video"].includes(item.type) || typeof item.fileId !== "string" || typeof item.url !== "string") return item;
+    const result = { ...item };
+    for (const key of ["url", "posterUrl"]) {
+      if (typeof item[key] !== "string") continue;
+      const url = getFileViewUrl(item[key], endpoint);
+      if (url !== item[key]) { result[key] = url; changed = true; }
+    }
+    return result;
+  });
+  if (!changed) return value;
+  return typeof value === "string" ? JSON.stringify(normalized) : normalized;
 }
 
 // Appwrite relationships nest images in creators, posts, likes, and saved posts.
@@ -54,7 +87,7 @@ export function normalizeImageUrls<T>(value: T, endpoint: string): T {
         key,
         key === "imageUrl" && typeof item === "string"
           ? getFileViewUrl(item, endpoint)
-          : normalizeImageUrls(item, endpoint),
+          : key === "media" ? normalizeMedia(item, endpoint) : normalizeImageUrls(item, endpoint),
       ])
     ) as T;
   }

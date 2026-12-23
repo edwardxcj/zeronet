@@ -31,7 +31,7 @@ export function useCommentCount(postId?: string, enabled = true) {
     meta: { public: !isAuthenticated },
     queryFn: () => {
       if (!postId) throw new Error("A post is required.");
-      return getCommentCount(postId);
+      return getCommentCount(postId, !isAuthenticated);
     },
     enabled: enabled && !!postId,
     staleTime: 0,
@@ -46,7 +46,7 @@ export function useComments(postId: string, rootId?: string, enabled = true) {
   return useInfiniteQuery({
     queryKey: ["comments", user.id, postId, rootId ?? null],
     meta: { public: !isAuthenticated },
-    queryFn: ({ pageParam }) => listComments(postId, rootId, pageParam),
+    queryFn: ({ pageParam }) => listComments(postId, rootId, pageParam, !isAuthenticated),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: enabled && !!postId,
@@ -112,7 +112,7 @@ export function useComment(postId: string, commentId?: string) {
     meta: { public: !isAuthenticated },
     queryFn: async () => {
       if (!commentId) throw new Error("A comment is required.");
-      const comment = await getComment(commentId);
+      const comment = await getComment(commentId, !isAuthenticated);
       if (comment.postId !== postId) throw new Error("The comment belongs to another post.");
       return comment;
     },
@@ -122,13 +122,13 @@ export function useComment(postId: string, commentId?: string) {
 }
 
 export function usePostLikes(postId?: string, enabled = true) {
-  const { user } = useUserContext();
+  const { user, isAuthenticated } = useUserContext();
   return useQuery({
     queryKey: ["postLikes", user.id, postId],
     meta: { public: true },
     queryFn: () => {
       if (!postId) throw new Error("A post is required.");
-      return getPostLikes(postId);
+      return getPostLikes(postId, !isAuthenticated);
     },
     enabled: enabled && !!postId,
     retry: false,

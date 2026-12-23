@@ -135,3 +135,62 @@ test("normalization copies nested API data, preserves the input, and is idempote
   assert.equal(output.enabled, false);
   assert.deepEqual(normalizeImageUrls(output, endpoint), output);
 });
+
+test("the verified legacy cloud asset host migrates to fra for files and avatars only", () => {
+  const regional = "https://fra.cloud.appwrite.io/v1";
+  assert.equal(getFileViewUrl(preview + "&token=keep%2Bme", regional),
+    view.replace(endpoint, regional) + "&token=keep%2Bme");
+  assert.equal(getFileViewUrl(view, regional), view.replace(endpoint, regional));
+  const avatar = `${endpoint}/avatars/initials?name=Zero%20Net&project=p&width=80`;
+  assert.equal(getFileViewUrl(avatar, regional), avatar.replace(endpoint, regional));
+  const download = `${endpoint}/storage/buckets/photos/files/clip/download?project=p#clip`;
+  assert.equal(getFileViewUrl(download, regional), download.replace(endpoint, regional));
+  for (const url of [
+    preview.replace("https:", "http:"), preview.replace("cloud.appwrite.io", "cloud.appwrite.io.example.test"),
+    preview.replace("cloud.appwrite.io", "other.cloud.appwrite.io"), preview.replace("/v1/", "/v10/"),
+    `${endpoint}/account?project=p`, `${endpoint}/storage/buckets/photos/files/clip`,
+    avatar.replace("cloud.appwrite.io", "custom.example.test"),
+    preview.replace("https://", "https://user:password@"),
+  ]) assert.equal(getFileViewUrl(url, regional), url);
+  assert.equal(getFileViewUrl(preview, "https://custom.example.test/v1"), preview);
+  assert.equal(getFileViewUrl(avatar, "https://other.cloud.appwrite.io/v1"), avatar);
+});
+
+test("nested video, cover and multi-image JSON URLs migrate without changing content or metadata", () => {
+  const regional = "https://fra.cloud.appwrite.io/v1";
+  const media = [
+    { type: "video", fileId: "clip", url: `${endpoint}/storage/buckets/photos/files/clip/view?project=p`,
+      posterId: "cover", posterUrl: preview, mimeType: "video/mp4", duration: 12, caption: preview, extra: { url: preview } },
+    { type: "image", fileId: "photo", url: preview, mimeType: "image/jpeg", extra: true },
+    { type: "image", fileId: "external", url: "https://custom.example.test/photo.jpg", mimeType: "image/jpeg" },
+  ];
+  const input = { caption: preview, creator: { imageUrl: `${endpoint}/avatars/initials?name=A&project=p` },
+    posts: [{ media: JSON.stringify(media), imageUrl: preview }],
+    save: [{ post: { media, imageUrl: view } }], unrelatedUrl: preview };
+  const before = structuredClone(input);
+  const output = normalizeImageUrls(input, regional);
+  const parsed = JSON.parse(output.posts[0].media);
+  assert.equal(parsed[0].url, media[0].url.replace(endpoint, regional));
+  assert.equal(parsed[0].posterUrl, view.replace(endpoint, regional));
+  assert.equal(parsed[1].url, view.replace(endpoint, regional));
+  assert.equal(parsed[2].url, media[2].url);
+  assert.equal(parsed[0].caption, preview);
+  assert.deepEqual(parsed[0].extra, { url: preview });
+  assert.equal(parsed[0].duration, 12);
+  assert.equal(parsed[0].posterId, "cover");
+  assert.equal(parsed[0].mimeType, "video/mp4");
+  assert.deepEqual(output.save[0].post.media, parsed);
+  assert.equal(output.caption, preview);
+  assert.equal(output.unrelatedUrl, preview);
+  assert.equal(output.creator.imageUrl, `${regional}/avatars/initials?name=A&project=p`);
+  assert.deepEqual(input, before);
+  assert.deepEqual(normalizeImageUrls(output, regional), output);
+});
+
+test("invalid or unchanged media preserves the exact stored value, including JSON whitespace", () => {
+  const regional = "https://fra.cloud.appwrite.io/v1";
+  for (const media of ["{broken JSON", "null", "{}", "42", JSON.stringify([{ type: "unknown", fileId: "x", url: preview }]),
+    '  [ { "type":"image", "fileId":"external", "url":"https://custom.example.test/photo.png" } ]  ']) {
+    assert.equal(normalizeImageUrls({ media }, regional).media, media);
+  }
+});
