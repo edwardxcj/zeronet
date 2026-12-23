@@ -15,16 +15,15 @@ export function useGetFollow(targetId?: string, includeCounts = false, enabled =
 
   return useQuery({
     queryKey: readKey(user.id, targetId, includeCounts),
+    meta: { public: !isAuthenticated },
     queryFn: () => {
       if (!targetId) throw new Error("Missing follow target.");
       return getFollow(targetId, includeCounts);
     },
     enabled:
       enabled &&
-      isAuthenticated &&
-      !!user.id &&
       !!targetId &&
-      (includeCounts || user.id !== targetId),
+      (includeCounts || (isAuthenticated && !!user.id && user.id !== targetId)),
     staleTime: 30_000,
     refetchOnWindowFocus: includeCounts ? "always" : true,
     retry: false,
@@ -83,13 +82,14 @@ export function useSetFollow(targetId: string) {
 }
 
 export function useGetConnections(targetId: string, direction: ConnectionDirection) {
-  const { user, isAuthenticated } = useUserContext();
+  const { user } = useUserContext();
   return useInfiniteQuery({
     queryKey: ["connections", user.id, targetId, direction],
+    meta: { public: true },
     queryFn: ({ pageParam }) => listConnections(targetId, direction, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: isAuthenticated && !!user.id && !!targetId,
+    enabled: !!targetId,
     retry: false,
   });
 }

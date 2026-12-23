@@ -1,19 +1,18 @@
 import { AppwriteException } from "appwrite";
 import { useInfiniteQuery } from "@tanstack/react-query";
 
-import { useUserContext } from "@/context/AuthContext";
-import { getHomeFeedPage } from "@/lib/appwrite/homeFeed";
 import { QUERY_KEYS } from "./queryKeys";
+import { getPublicPosts } from "@/lib/appwrite/public";
 
 export function useHomeFeed(enabled: boolean) {
-  const { user, isAuthenticated } = useUserContext();
   return useInfiniteQuery({
     // Keep the existing mutation invalidations, without sharing useQuery's shape.
-    queryKey: [QUERY_KEYS.GET_RECENT_POSTS, "homePages", user.id],
-    queryFn: ({ pageParam }) => getHomeFeedPage(pageParam),
+    queryKey: [QUERY_KEYS.GET_RECENT_POSTS, "homePages", "public"],
+    meta: { public: true },
+    queryFn: ({ pageParam }) => getPublicPosts({ cursor: pageParam ?? undefined, order: "created" }),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
-    enabled: enabled && isAuthenticated && !!user.id,
+    enabled,
     staleTime: 30_000,
     gcTime: 60 * 60_000,
     retry: (failureCount, error) => {

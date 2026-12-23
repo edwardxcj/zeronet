@@ -30,6 +30,8 @@ export class SocialUpstreamError extends Error {
 }
 
 export function isSocialAction(action) { return actions.has(action); }
+const publicActions = new Set(["commentCount", "listComments", "getComment", "getLikes"]);
+export function isPublicSocialAction(action) { return publicActions.has(action); }
 
 export function validSocialRequest(body) {
   const cursorValid = body.cursor === undefined || isId(body.cursor);
@@ -175,7 +177,7 @@ export function createSocialService({ request, userRequest, collections, usersPa
         parentId: comment.parentId ?? null, rootId: comment.rootId ?? null,
         $createdAt: comment.$createdAt,
         author: publicProfile(profiles.get(comment.authorId)),
-        canDelete: comment.authorId === actorId && !comment.deleted,
+        canDelete: isId(actorId) && comment.authorId === actorId && !comment.deleted,
         replyCount,
       };
     }));
@@ -216,6 +218,7 @@ export function createSocialService({ request, userRequest, collections, usersPa
   }
 
   async function setFollow({ following, followingId, followsPath, documentId }) {
+    if (!isId(actorId)) throw new SocialError(401, "Sign in to continue.");
     return transaction(async (tx) => {
       const path = docPath(followsPath, documentId);
       const existing = await get(path, tx, true);
@@ -250,6 +253,7 @@ export function createSocialService({ request, userRequest, collections, usersPa
   }
 
   async function dispatch(body) {
+    if (!isId(actorId) && !isPublicSocialAction(body.action)) throw new SocialError(401, "Sign in to continue.");
     switch (body.action) {
       case "getLikes": {
         await assertPostAccess(body.postId);

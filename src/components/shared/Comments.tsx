@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useUserContext } from "@/context/AuthContext";
+import { useAuthGate } from "@/context/AuthGateContext";
 import { type Comment } from "@/lib/appwrite/social";
 import {
   useComment,
@@ -47,6 +48,8 @@ function CommentCard({
   replyTo?: string;
 }) {
   const deletion = useDeleteComment(comment.postId);
+  const { isAuthenticated } = useUserContext();
+  const { requestAuth } = useAuthGate();
   const inFlight = useRef(false);
   const card = useRef<HTMLElement>(null);
   const [error, setError] = useState("");
@@ -61,6 +64,7 @@ function CommentCard({
   }, [selected]);
 
   const handleDelete = async () => {
+    if (!requestAuth({ intent: "delete your comment" })) return;
     if (inFlight.current || !comment.canDelete || comment.deleted) return;
     if (!window.confirm("Delete this comment? Replies will stay visible.")) return;
     inFlight.current = true;
@@ -126,7 +130,7 @@ function CommentCard({
           >
             Reply
           </Button>
-          {comment.canDelete && (
+          {isAuthenticated && comment.canDelete && (
             <Button
               type="button"
               variant="ghost"
@@ -256,6 +260,7 @@ function CommentThread({
 
 const Comments = ({ postId }: { postId: string }) => {
   const { user, isAuthenticated } = useUserContext();
+  const { requestAuth } = useAuthGate();
   const navigate = useNavigate();
   const { hash } = useLocation();
   const [params] = useSearchParams();
@@ -274,6 +279,15 @@ const Comments = ({ postId }: { postId: string }) => {
   const textarea = useRef<HTMLTextAreaElement>(null);
   const section = useRef<HTMLElement>(null);
   const inputId = useId();
+  const currentAccountId = useRef(user.id);
+  currentAccountId.current = user.id;
+
+  useEffect(() => {
+    setContent("");
+    setReplyTarget(undefined);
+    setSubmitError("");
+    submission.current = undefined;
+  }, [user.id, postId]);
 
   useEffect(() => {
     if (hash === "#comments" && !targetId) {
@@ -288,6 +302,7 @@ const Comments = ({ postId }: { postId: string }) => {
   }
 
   const startReply = (comment: Comment) => {
+    if (!requestAuth({ intent: "reply to this comment" })) return;
     setReplyTarget(comment);
     textarea.current?.focus();
     textarea.current?.scrollIntoView({ block: "center" });
@@ -295,9 +310,11 @@ const Comments = ({ postId }: { postId: string }) => {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!requestAuth({ intent: "join the conversation" })) return;
     const text = content.trim();
     if (posting.current || !text || text.length > 2000) return;
     posting.current = true;
+    const actorId = user.id;
     setSubmitError("");
     if (
       !submission.current ||
@@ -312,6 +329,7 @@ const Comments = ({ postId }: { postId: string }) => {
     }
     try {
       const comment = await creation.mutateAsync(submission.current);
+      if (currentAccountId.current !== actorId) return;
       setContent("");
       setReplyTarget(undefined);
       submission.current = undefined;
@@ -319,6 +337,7 @@ const Comments = ({ postId }: { postId: string }) => {
       search.set("comment", comment.$id);
       navigate({ search: search.toString(), hash: "#comments" }, { replace: true });
     } catch (error) {
+      if (currentAccountId.current !== actorId) return;
       setSubmitError(
         error instanceof AppwriteException && error.code === 400
           ? error.message
@@ -392,11 +411,7 @@ const Comments = ({ postId }: { postId: string }) => {
           </div>
           {submitError && <p role="alert" className="small-regular text-light-3">{submitError}</p>}
         </form>
-      ) : (
-        <p className="mb-6 small-regular text-light-3">
-          <Link to="/sign-in" className="text-primary-500 underline">Sign in</Link> to join the discussion.
-        </p>
-      )}
+      ) : null}
 
       {targetId && (target.isLoading || root.isLoading) && (
         <p role="status" className="mb-4 small-regular text-light-3">Loading the linked comment…</p>
@@ -436,6 +451,14 @@ const Comments = ({ postId }: { postId: string }) => {
         >
           {comments.isFetchingNextPage ? "Loading…" : "Load more comments"}
         </Button>
+      )}
+      {!isAuthenticated && (
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-dark-4 bg-dark-2 p-5">
+          <p className="small-regular text-light-3">Have something to add?</p>
+          <Button type="button" className="shad-button_primary" onClick={() => requestAuth({ intent: "join the conversation" })}>
+            Sign in to join the conversation
+          </Button>
+        </div>
       )}
     </section>
   );

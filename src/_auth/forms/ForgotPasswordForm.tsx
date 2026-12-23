@@ -11,10 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { requestPasswordRecovery } from "@/lib/appwrite/api";
 import { authErrorMessage } from "@/lib/authErrors";
+import { authPageUrl, postLoginDestination } from "@/lib/postLoginDestination";
 import { ForgotPasswordValidation } from "@/lib/validation";
 
 const ForgotPasswordForm = () => {
-  const { state } = useLocation();
+  const { state, search } = useLocation();
+  const destination = postLoginDestination(state, search);
   const [sent, setSent] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const form = useForm<z.infer<typeof ForgotPasswordValidation>>({
@@ -71,7 +73,7 @@ const ForgotPasswordForm = () => {
           </Button>
         </form>
       )}
-      <p className="auth-footer"><Link to="/sign-in" state={state}>Back to log in</Link></p>
+      <p className="auth-footer"><Link to={authPageUrl("/sign-in", destination)} state={{ from: destination }}>Back to log in</Link></p>
     </Form>
   );
 };

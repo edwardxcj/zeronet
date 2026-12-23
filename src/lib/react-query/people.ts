@@ -4,12 +4,17 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 
 import { useUserContext } from "@/context/AuthContext";
 import { getPeoplePage } from "@/lib/appwrite/people";
+import { getPublicPeople } from "@/lib/appwrite/public";
 
 export function usePeople() {
-  const { user } = useUserContext();
+  const { user, isAuthenticated } = useUserContext();
   const query = useInfiniteQuery({
     queryKey: ["people", user.id],
-    queryFn: ({ pageParam }) => getPeoplePage(pageParam),
+    meta: { public: !isAuthenticated },
+    queryFn: async ({ pageParam }) => {
+      const page = isAuthenticated ? await getPeoplePage(pageParam) : await getPublicPeople(pageParam ?? undefined);
+      return { documents: page.documents, nextCursor: page.nextCursor ?? undefined };
+    },
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     staleTime: 30_000,

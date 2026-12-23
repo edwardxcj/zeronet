@@ -1,6 +1,7 @@
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { useToast } from "@/components/ui/use-toast";
 import { useUserContext } from "@/context/AuthContext";
+import { useAuthGate } from "@/context/AuthGateContext";
 import { useGetFollow, useSetFollow } from "@/lib/react-query/follows";
 import { cn } from "@/lib/utils";
 
@@ -11,17 +12,19 @@ type FollowButtonProps = Pick<ButtonProps, "className" | "size"> & {
 
 const FollowButton = ({ targetId, status, size, className }: FollowButtonProps) => {
   const { user, isAuthenticated } = useUserContext();
+  const { requestAuth } = useAuthGate();
   const { toast } = useToast();
   const { isPending, setFollowing } = useSetFollow(targetId);
 
-  if (!isAuthenticated || !user.id || !targetId || targetId === user.id) {
+  if (!targetId || (isAuthenticated && targetId === user.id)) {
     return null;
   }
 
-  const following = status.data?.following;
-  const shouldRetry = following === undefined && status.isError;
+  const following = isAuthenticated ? status.data?.following : false;
+  const shouldRetry = isAuthenticated && following === undefined && status.isError;
 
   const handleClick = () => {
+    if (!requestAuth({ intent: "follow this creator" })) return;
     if (shouldRetry) {
       void status.refetch();
       return;
@@ -43,8 +46,8 @@ const FollowButton = ({ targetId, status, size, className }: FollowButtonProps) 
       size={size}
       variant={following ? "outline" : "default"}
       className={cn(following ? "text-light-1" : "shad-button_primary", className)}
-      disabled={isPending || (following === undefined && (!shouldRetry || status.isFetching))}
-      aria-busy={isPending || status.isFetching}
+      disabled={isAuthenticated && (isPending || (following === undefined && (!shouldRetry || status.isFetching)))}
+      aria-busy={isAuthenticated && (isPending || status.isFetching)}
       aria-label={shouldRetry ? "Retry loading follow status" : undefined}
       onClick={handleClick}
     >

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -20,14 +20,23 @@ import { SigninValidation } from "@/lib/validation";
 import { useSignInAccount } from "@/lib/react-query/queriesAndMutations";
 import { useUserContext } from "@/context/AuthContext";
 import { authErrorMessage } from "@/lib/authErrors";
-import { postLoginDestination } from "@/lib/postLoginDestination";
+import { authPageUrl, postLoginDestination, safeReturnTo } from "@/lib/postLoginDestination";
 
-const SigninForm = () => {
+type SigninFormProps = {
+  onSuccess?: () => void;
+  onSwitch?: (mode: "sign-in" | "sign-up", complete?: boolean) => void;
+  returnTo?: string;
+};
+
+const SigninForm = ({ onSuccess, onSwitch, returnTo }: SigninFormProps) => {
   const navigate = useNavigate();
-  const { state } = useLocation();
+  const { state, search } = useLocation();
+  const destination = safeReturnTo(returnTo) ?? postLoginDestination(state, search);
   const { checkAuthUser } = useUserContext();
   const [submitError, setSubmitError] = useState("");
   const [needsProfile, setNeedsProfile] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   // Query
   const { mutateAsync: signInAccount } = useSignInAccount();
@@ -45,14 +54,17 @@ const SigninForm = () => {
     setNeedsProfile(false);
     try {
       await signInAccount(user);
-      if (await checkAuthUser()) {
-        navigate(postLoginDestination(state), { replace: true });
+      const authenticated = await checkAuthUser();
+      if (!mounted.current) return;
+      if (authenticated) {
+        if (onSuccess) onSuccess();
+        else navigate(destination, { replace: true });
         return;
       }
       setSubmitError("You are signed in, but your profile could not be loaded. Retry or finish your profile.");
       setNeedsProfile(true);
     } catch (error) {
-      setSubmitError(authErrorMessage(error, "signin"));
+      if (mounted.current) setSubmitError(authErrorMessage(error, "signin"));
     }
   };
 
@@ -104,8 +116,8 @@ const SigninForm = () => {
         />
 
         <Link
-          to="/forgot-password"
-          state={state}
+          to={authPageUrl("/forgot-password", destination)}
+          state={{ from: destination }}
           className="text-sm text-[#c2b9ff] underline-offset-4 hover:underline"
         >
           Forgot password?
@@ -114,9 +126,11 @@ const SigninForm = () => {
           <p role="alert" className="auth-error text-sm">
             {submitError}{" "}
             {needsProfile && (
-              <Link to="/sign-up?complete=1" state={state} className="underline">
-                Finish your profile
-              </Link>
+              onSwitch ? (
+                <button type="button" onClick={() => onSwitch("sign-up", true)} className="underline">Finish your profile</button>
+              ) : (
+                <Link to={`${authPageUrl("/sign-up", destination)}&complete=1`} state={{ from: destination }} className="underline">Finish your profile</Link>
+              )
             )}
           </p>
         )}
@@ -137,7 +151,9 @@ const SigninForm = () => {
 
       <p className="auth-footer">
         Don&apos;t have an account?{" "}
-        <Link to="/sign-up" state={state}>Sign up</Link>
+        {onSwitch ? (
+          <button type="button" className="font-semibold text-[#c2b9ff] hover:underline" disabled={form.formState.isSubmitting} onClick={() => onSwitch("sign-up")}>Sign up</button>
+        ) : <Link to={authPageUrl("/sign-up", destination)} state={{ from: destination }}>Sign up</Link>}
       </p>
     </Form>
   );

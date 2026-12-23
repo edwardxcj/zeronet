@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
+import { QueryClient } from "@tanstack/react-query";
 import {
   authErrorMessage,
   isAuthPath,
@@ -243,6 +244,8 @@ async function authProviderFixture(t) {
     pending: [],
     navigations: [],
     currentPath: "/",
+    queryClient: new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } }),
+    deleteSession: async () => ({}),
     getCurrentUser() {
       return new Promise((resolve) => fixture.pending.push(resolve));
     },
@@ -276,6 +279,8 @@ async function authProviderFixture(t) {
     const fixture = globalThis[${JSON.stringify(key)}];
     export const getCurrentUser = () => fixture.getCurrentUser();
   `);
+  const query = asModule(`export const useQueryClient = () => globalThis[${JSON.stringify(key)}].queryClient;`);
+  const config = asModule(`export const account = { deleteSession: (...args) => globalThis[${JSON.stringify(key)}].deleteSession(...args) };`);
   const source = await readFile(new URL("../src/context/AuthContext.tsx", import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: {
@@ -289,6 +294,8 @@ async function authProviderFixture(t) {
     "react-router-dom": router,
     "@/lib/appwrite/api": api,
     "@/lib/authErrors": new URL("../src/lib/authErrors.ts", import.meta.url).href,
+    "@tanstack/react-query": query,
+    "@/lib/appwrite/config": config,
     "react/jsx-runtime": new URL("../node_modules/react/jsx-runtime.js", import.meta.url).href,
   };
   const executable = outputText.replace(/from "([^"]+)"/g, (_match, specifier) => {
@@ -298,6 +305,7 @@ async function authProviderFixture(t) {
   const { AuthProvider } = await import(asModule(executable));
   const element = AuthProvider({ children: null });
   fixture.checkAuthUser = element.props.value.checkAuthUser;
+  fixture.signOut = element.props.value.signOut;
   return fixture;
 }
 
@@ -325,3 +333,75 @@ for (const guestFinishesFirst of [true, false]) {
     assert.deepEqual(fixture.navigations, []);
   });
 }
+
+test("guest session discovery keeps public browsing in place and removes private cache only", async (t) => {
+  const fixture = await authProviderFixture(t);
+  fixture.queryClient.setQueryDefaults(["public-feed"], { meta: { public: true } });
+  fixture.queryClient.setQueryData(["public-feed"], { posts: ["public-post"] });
+  fixture.queryClient.setQueryData(["saved", "old-viewer"], { posts: ["private-post"] });
+  fixture.pending[0](null);
+  await new Promise(setImmediate);
+  assert.equal(fixture.states[1], false);
+  assert.equal(fixture.states[2], false);
+  assert.deepEqual(fixture.navigations, []);
+  assert.deepEqual(fixture.queryClient.getQueryData(["public-feed"]), { posts: ["public-post"] });
+  assert.equal(fixture.queryClient.getQueryData(["saved", "old-viewer"]), undefined);
+});
+
+test("successful login clears the old viewer cache before exposing the authenticated user", async (t) => {
+  const fixture = await authProviderFixture(t);
+  fixture.pending[0](null);
+  await new Promise(setImmediate);
+  fixture.queryClient.setQueryDefaults(["public-feed"], { meta: { public: true } });
+  fixture.queryClient.setQueryData(["public-feed"], { posts: ["public-post"] });
+  fixture.queryClient.setQueryData(["notifications", "old-viewer"], { private: true });
+  const login = fixture.checkAuthUser();
+  assert.equal(fixture.states[2], false, "modal login does not unmount public pages behind a loading state");
+  fixture.pending[1]({ $id: "new-viewer", name: "New" });
+  assert.equal(await login, true);
+  assert.equal(fixture.states[0].id, "new-viewer");
+  assert.equal(fixture.queryClient.getQueryData(["notifications", "old-viewer"]), undefined);
+  assert.deepEqual(fixture.queryClient.getQueryData(["public-feed"]), { posts: ["public-post"] });
+  assert.deepEqual(fixture.navigations, []);
+});
+
+test("logout waits for the server, rejects failures, and keeps session and private cache on failure", async (t) => {
+  const fixture = await authProviderFixture(t);
+  fixture.pending[0]({ $id: "viewer", name: "Viewer" });
+  await new Promise(setImmediate);
+  fixture.queryClient.setQueryData(["saved", "viewer"], { private: true });
+  let rejectLogout;
+  fixture.deleteSession = () => new Promise((_resolve, reject) => { rejectLogout = reject; });
+  const logout = fixture.signOut();
+  assert.equal(fixture.states[1], true);
+  assert.equal(fixture.navigations.length, 0);
+  const error = { code: 500 };
+  rejectLogout(error);
+  await assert.rejects(logout, (received) => received === error);
+  assert.equal(fixture.states[1], true);
+  assert.deepEqual(fixture.queryClient.getQueryData(["saved", "viewer"]), { private: true });
+  assert.deepEqual(fixture.navigations, []);
+});
+
+test("logout removes private data, keeps public data, and invalidates overlapping account checks", async (t) => {
+  const fixture = await authProviderFixture(t);
+  fixture.pending[0]({ $id: "viewer", name: "Viewer" });
+  await new Promise(setImmediate);
+  fixture.queryClient.setQueryDefaults(["public-feed"], { meta: { public: true } });
+  fixture.queryClient.setQueryData(["public-feed"], { posts: ["public"] });
+  fixture.queryClient.setQueryData(["saved", "viewer"], { posts: ["private"] });
+  const staleCheck = fixture.checkAuthUser();
+  let release;
+  fixture.deleteSession = () => new Promise((resolve) => { release = resolve; });
+  const logout = fixture.signOut();
+  assert.equal(fixture.signOut(), logout, "overlapping clicks share one logout");
+  fixture.pending[1]({ $id: "viewer", name: "Stale" });
+  assert.equal(await staleCheck, false);
+  release({});
+  await logout;
+  assert.equal(fixture.states[1], false);
+  assert.equal(fixture.states[0].id, "");
+  assert.equal(fixture.queryClient.getQueryData(["saved", "viewer"]), undefined);
+  assert.deepEqual(fixture.queryClient.getQueryData(["public-feed"]), { posts: ["public"] });
+  assert.deepEqual(fixture.navigations, [["/", { replace: true }]]);
+});

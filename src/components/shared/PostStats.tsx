@@ -19,6 +19,8 @@ import { useToast } from "@/components/ui/use-toast";
 import { Loader } from "lucide-react";
 import { useCommentCount, usePostLikes } from "@/lib/react-query/social";
 import SharePostButton from "./SharePostButton";
+import { useAuthGate } from "@/context/AuthGateContext";
+import { useUserContext } from "@/context/AuthContext";
 
 const actionButtonClass = "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 disabled:opacity-60";
 
@@ -29,6 +31,8 @@ type PostStatsProps = {
 };
 
 const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
+  const { isAuthenticated } = useUserContext();
+  const { requestAuth } = useAuthGate();
   const { ref, inView } = useInView({ fallbackInView: false });
   const commentCount = useCommentCount(post?.$id, inView);
   const [likes, setLikes] = useState(() => relationshipIds(post?.likes));
@@ -55,7 +59,7 @@ const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
   const savedPostRecord = savedRecords.find(
     (record) => post && relationshipId(record.post) === post.$id
   );
-  const isSaved = !!savedPostRecord;
+  const isSaved = isAuthenticated && !!savedPostRecord;
   const savedRecordsKnown =
     Array.isArray(currentUser?.save) &&
     savedRecords.length === currentUser.save.length &&
@@ -73,6 +77,7 @@ const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
 
   const handleLikePost = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!requestAuth({ intent: "like this post" })) return;
     if (!post || !userId || !likes || isLiking || pendingLikes > 0 || likeRequest.current) return;
 
     likeRequest.current = true;
@@ -92,6 +97,7 @@ const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
 
   const handleSavePost = async (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!requestAuth({ intent: "save this post" })) return;
     if (!post || !canSave || isSavingPost || isDeletingSaved) return;
 
     try {
@@ -105,7 +111,7 @@ const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
     }
   };
 
-  const isLiked = !!likes && checkIsLiked(likes, userId);
+  const isLiked = isAuthenticated && !!likes && checkIsLiked(likes, userId);
 
   return (
     <div
@@ -118,8 +124,8 @@ const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
             type="button"
             aria-label={isLiked ? "Unlike post" : "Like post"}
             aria-pressed={isLiked}
-            disabled={!likes || !post || !userId || isLiking || pendingLikes > 0}
-            title={likes ? undefined : "Likes unavailable for this post"}
+            disabled={!post || (isAuthenticated && (!likes || !userId || isLiking || pendingLikes > 0))}
+            title={!isAuthenticated ? "Sign in to like this post" : likes ? undefined : "Likes unavailable for this post"}
             onClick={handleLikePost}
             className={actionButtonClass}
           >
@@ -160,7 +166,7 @@ const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
       </div>
       <div className={`flex shrink-0 items-center ${compact ? "gap-2" : "gap-3"}`}>
         {post && <SharePostButton postId={post.$id} />}
-        {isSavingPost || isDeletingSaved ? (
+        {isAuthenticated && (isSavingPost || isDeletingSaved) ? (
           <span className="flex h-8 w-8 items-center justify-center" role="status" aria-label="Updating saved post">
             <Loader className="h-5 w-5 animate-spin" aria-hidden="true" />
           </span>
@@ -169,8 +175,8 @@ const PostStats = ({ post, userId, compact = false }: PostStatsProps) => {
             type="button"
             aria-label={isSaved ? "Unsave post" : "Save post"}
             aria-pressed={isSaved}
-            disabled={!canSave}
-            title={canSave ? undefined : "Saved posts unavailable"}
+            disabled={!post || (isAuthenticated && !canSave)}
+            title={!isAuthenticated ? "Sign in to save this post" : canSave ? undefined : "Saved posts unavailable"}
             onClick={handleSavePost}
             className={actionButtonClass}
           >

@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { LikedPosts } from "@/_root/pages";
 import { useUserContext } from "@/context/AuthContext";
+import { usePublicProfilePosts } from "@/lib/react-query/publicProfilePosts";
 import { useGetUserById } from "@/lib/react-query/queriesAndMutations";
 import { useGetFollow } from "@/lib/react-query/follows";
 import FollowList from "@/components/shared/FollowList";
@@ -52,6 +53,7 @@ const Profile = () => {
   const [connections, setConnections] = useState<ConnectionDirection | null>(null);
 
   const { data: currentUser, isLoading, refetch } = useGetUserById(id || "");
+  const publicPosts = usePublicProfilePosts(id);
   const follow = useGetFollow(currentUser?.$id, true);
 
   if (isLoading)
@@ -71,7 +73,8 @@ const Profile = () => {
     );
   }
 
-  const posts = relationshipDocuments(currentUser.posts);
+  const posts = publicPosts.data?.pages.flatMap((page) => page.documents) ?? relationshipDocuments(currentUser.posts);
+  const postCount = publicPosts.data?.pages[0]?.total ?? currentUser.postCount ?? posts.length;
   const counts = follow.data?.counts;
 
   return (
@@ -96,7 +99,7 @@ const Profile = () => {
             </div>
 
             <div className="flex gap-8 mt-10 items-center justify-center xl:justify-start flex-wrap z-20">
-              <StatBlock value={posts.length} label="Posts" />
+              <StatBlock value={postCount} label="Posts" />
               <StatBlock value={counts?.followers ?? "—"} label="Followers" onClick={() => setConnections("followers")} />
               <StatBlock value={counts?.following ?? "—"} label="Following" onClick={() => setConnections("following")} />
             </div>
@@ -179,7 +182,15 @@ const Profile = () => {
           index
           element={
             posts.length > 0 ? (
-              <GridPostList posts={posts} showUser={false} />
+              <div className="flex w-full flex-col items-center gap-6">
+                <GridPostList posts={posts} showUser={false} />
+                {publicPosts.hasNextPage && <Button type="button" className="shad-button_dark_4" disabled={publicPosts.isFetchingNextPage} onClick={() => void publicPosts.fetchNextPage()}>{publicPosts.isFetchingNextPage ? "Loading…" : "Load more posts"}</Button>}
+                {publicPosts.isError && <Button type="button" variant="ghost" onClick={() => void publicPosts.refetch()}>Try loading posts again</Button>}
+              </div>
+            ) : publicPosts.isPending ? (
+              <Loader />
+            ) : publicPosts.isError ? (
+              <Button type="button" className="shad-button_dark_4" onClick={() => void publicPosts.refetch()}>Try loading posts again</Button>
             ) : (
               <p className="text-light-4">No posts yet</p>
             )

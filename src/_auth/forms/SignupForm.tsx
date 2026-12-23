@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as z from "zod";
 import { useForm } from "react-hook-form";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -24,19 +24,29 @@ import { CompleteProfileValidation, SignupValidation } from "@/lib/validation";
 import { useUserContext } from "@/context/AuthContext";
 import { completeSignupProfile, getAccount } from "@/lib/appwrite/api";
 import { authErrorMessage, SignupProfileError } from "@/lib/authErrors";
-import { postLoginDestination } from "@/lib/postLoginDestination";
+import { authPageUrl, postLoginDestination, safeReturnTo } from "@/lib/postLoginDestination";
 
-const SignupForm = () => {
+type SignupFormProps = {
+  onSuccess?: () => void;
+  onSwitch?: (mode: "sign-in" | "sign-up", complete?: boolean) => void;
+  returnTo?: string;
+  completeProfile?: boolean;
+};
+
+const SignupForm = ({ onSuccess, onSwitch, returnTo, completeProfile }: SignupFormProps) => {
   const navigate = useNavigate();
-  const { state } = useLocation();
+  const { state, search } = useLocation();
+  const destination = safeReturnTo(returnTo) ?? postLoginDestination(state, search);
   const [params] = useSearchParams();
-  const completeMode = params.get("complete") === "1";
+  const completeMode = completeProfile ?? params.get("complete") === "1";
   const { checkAuthUser } = useUserContext();
   const [createdAccountId, setCreatedAccountId] = useState<string>();
   const [accountReady, setAccountReady] = useState(!completeMode);
   const [accountLoadAttempt, setAccountLoadAttempt] = useState(0);
   const [requiresLogin, setRequiresLogin] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
   const form = useForm<z.infer<typeof SignupValidation>>({
     resolver: zodResolver(completeMode ? CompleteProfileValidation : SignupValidation),
@@ -93,15 +103,19 @@ const SignupForm = () => {
         await completeSignupProfile(user, createdAccountId);
       } else {
         const newUser = await createUserAccount(user);
-        setCreatedAccountId(newUser.accountId);
+        if (mounted.current) setCreatedAccountId(newUser.accountId);
       }
 
-      if (await checkAuthUser()) {
-        navigate(postLoginDestination(state), { replace: true });
+      const authenticated = await checkAuthUser();
+      if (!mounted.current) return;
+      if (authenticated) {
+        if (onSuccess) onSuccess();
+        else navigate(destination, { replace: true });
       } else {
         setSubmitError("Your account is ready, but your profile could not be loaded. Retry to continue.");
       }
     } catch (error) {
+      if (!mounted.current) return;
       if (error instanceof SignupProfileError) {
         setCreatedAccountId(error.accountId);
       }
@@ -208,9 +222,11 @@ const SignupForm = () => {
         {submitError && <p role="alert" className="auth-error text-sm">{submitError}</p>}
         {completeMode && !accountReady && submitError && (
           requiresLogin ? (
-            <Link to="/sign-in" state={state} className="text-sm text-[#c2b9ff] underline">
-              Log in to continue
-            </Link>
+            onSwitch ? (
+              <button type="button" className="text-sm text-[#c2b9ff] underline" onClick={() => onSwitch("sign-in")}>Log in to continue</button>
+            ) : (
+              <Link to={authPageUrl("/sign-in", destination)} state={{ from: destination }} className="text-sm text-[#c2b9ff] underline">Log in to continue</Link>
+            )
           ) : (
             <Button
               type="button"
@@ -238,7 +254,9 @@ const SignupForm = () => {
 
       <p className="auth-footer">
         Already have an account?{" "}
-        <Link to="/sign-in" state={state}>Log in</Link>
+        {onSwitch ? (
+          <button type="button" className="font-semibold text-[#c2b9ff] hover:underline" disabled={form.formState.isSubmitting} onClick={() => onSwitch("sign-in")}>Log in</button>
+        ) : <Link to={authPageUrl("/sign-in", destination)} state={{ from: destination }}>Log in</Link>}
       </p>
     </Form>
   );

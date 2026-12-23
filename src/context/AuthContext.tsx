@@ -1,26 +1,18 @@
-import { useLocation, useNavigate } from "react-router-dom";
+/* eslint-disable react-refresh/only-export-components -- This context intentionally exports its provider, initial value and hook together. */
+import { useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { IUser } from "@/types";
 import { getCurrentUser } from "@/lib/appwrite/api";
-import { isAuthPath } from "@/lib/authErrors";
+import { account } from "@/lib/appwrite/config";
 
-export const INITIAL_USER = {
-  id: "",
-  name: "",
-  username: "",
-  email: "",
-  imageUrl: "",
-  bio: "",
-};
-
+export const INITIAL_USER = { id: "", name: "", username: "", email: "", imageUrl: "", bio: "" };
 const INITIAL_STATE = {
-  user: INITIAL_USER,
-  isLoading: false,
-  isAuthenticated: false,
-  setUser: () => {},
-  setIsAuthenticated: () => {},
+  user: INITIAL_USER, isLoading: true, isAuthenticated: false,
+  setUser: () => {}, setIsAuthenticated: () => {},
   checkAuthUser: async () => false as boolean,
+  signOut: async () => {},
 };
 
 type IContextType = {
@@ -30,47 +22,54 @@ type IContextType = {
   isAuthenticated: boolean;
   setIsAuthenticated: React.Dispatch<React.SetStateAction<boolean>>;
   checkAuthUser: () => Promise<boolean>;
+  signOut: () => Promise<void>;
 };
-
 const AuthContext = createContext<IContextType>(INITIAL_STATE);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
-  const { pathname, search, hash } = useLocation();
-  const currentPath = useRef({ pathname, search, hash });
-  const navigateRef = useRef(navigate);
+  const queryClient = useQueryClient();
   const authRequest = useRef(0);
-  currentPath.current = { pathname, search, hash };
-  navigateRef.current = navigate;
+  const viewerId = useRef<string | null>();
+  const signingOut = useRef<Promise<void> | null>(null);
   const [user, setUser] = useState<IUser>(INITIAL_USER);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   const checkAuthUser = useCallback(async () => {
+    if (signingOut.current) return false;
     const request = ++authRequest.current;
-    setIsLoading(true);
+    // isLoading covers initial session discovery. A modal login must not replace
+    // the already visible public page with a loading screen.
     try {
-      const currentAccount = await getCurrentUser();
+      const current = await getCurrentUser();
       if (request !== authRequest.current) return false;
-      if (currentAccount) {
-        setUser({
-          id: currentAccount.$id,
-          name: currentAccount.name,
-          username: currentAccount.username,
-          email: currentAccount.email,
-          imageUrl: currentAccount.imageUrl,
-          bio: currentAccount.bio,
-        });
+      const nextId = current?.$id ?? null;
+      if (nextId !== viewerId.current) {
+        await queryClient.cancelQueries({ predicate: (query) => query.meta?.public !== true });
+        if (request !== authRequest.current) return false;
+        queryClient.removeQueries({ predicate: (query) => query.meta?.public !== true });
+        queryClient.getMutationCache().clear();
+        viewerId.current = nextId;
+      }
+      if (current) {
+        setUser({ id: current.$id, name: current.name, username: current.username,
+          email: current.email, imageUrl: current.imageUrl, bio: current.bio });
         setIsAuthenticated(true);
-
         return true;
       }
-
       setUser(INITIAL_USER);
       setIsAuthenticated(false);
       return false;
     } catch {
       if (request === authRequest.current) {
+        if (viewerId.current !== null) {
+          await queryClient.cancelQueries({ predicate: (query) => query.meta?.public !== true });
+          if (request !== authRequest.current) return false;
+          queryClient.removeQueries({ predicate: (query) => query.meta?.public !== true });
+          queryClient.getMutationCache().clear();
+          viewerId.current = null;
+        }
         setUser(INITIAL_USER);
         setIsAuthenticated(false);
       }
@@ -78,35 +77,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (request === authRequest.current) setIsLoading(false);
     }
-  }, []);
+  }, [queryClient]);
+
+  const signOut = useCallback(() => {
+    if (signingOut.current) return signingOut.current;
+    ++authRequest.current;
+    const operation = (async () => {
+      try {
+        await account.deleteSession("current");
+      } catch (error) {
+        // An expired session is already signed out; other failures remain errors.
+        if (!(error && typeof error === "object" && "code" in error && error.code === 401)) throw error;
+      }
+      ++authRequest.current;
+      await queryClient.cancelQueries({ predicate: (query) => query.meta?.public !== true });
+      queryClient.removeQueries({ predicate: (query) => query.meta?.public !== true });
+      queryClient.getMutationCache().clear();
+      viewerId.current = null;
+      setUser(INITIAL_USER);
+      setIsAuthenticated(false);
+      setIsLoading(false);
+      navigate("/", { replace: true });
+    })();
+    signingOut.current = operation;
+    void operation.finally(() => { signingOut.current = null; }).catch(() => {});
+    return operation;
+  }, [navigate, queryClient]);
 
   useEffect(() => {
-    let active = true;
-    const initialRequest = authRequest.current + 1;
-    void checkAuthUser().then((authenticated) => {
-      if (
-        active &&
-        authRequest.current === initialRequest &&
-        !authenticated &&
-        !isAuthPath(currentPath.current.pathname)
-      ) {
-        const { pathname, search, hash } = currentPath.current;
-        navigateRef.current("/sign-in", { replace: true, state: { from: pathname + search + hash } });
-      }
-    });
-    return () => { active = false; };
+    void checkAuthUser();
+    return () => { ++authRequest.current; };
   }, [checkAuthUser]);
-
-  const value = {
-    user,
-    setUser,
-    isLoading,
-    isAuthenticated,
-    setIsAuthenticated,
-    checkAuthUser,
-  };
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, setUser, isLoading, isAuthenticated, setIsAuthenticated, checkAuthUser, signOut }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export const useUserContext = () => useContext(AuthContext);

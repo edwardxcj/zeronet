@@ -3,6 +3,7 @@ import { Bell } from "lucide-react";
 import { NavLink } from "react-router-dom";
 
 import { useUserContext } from "@/context/AuthContext";
+import { useAuthGate } from "@/context/AuthGateContext";
 import { useUnreadNotificationCount } from "@/lib/react-query/social";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,7 @@ type NotificationLinkProps = {
 
 const NotificationLink = ({ compact = false }: NotificationLinkProps) => {
   const { isAuthenticated } = useUserContext();
+  const { requestAuth } = useAuthGate();
   const [visible, setVisible] = useState(() => document.visibilityState === "visible");
 
   useEffect(() => {
@@ -21,17 +23,20 @@ const NotificationLink = ({ compact = false }: NotificationLinkProps) => {
   }, []);
 
   const unread = useUnreadNotificationCount({
-    enabled: visible,
+    enabled: isAuthenticated && visible,
     refetchInterval: visible ? 20_000 : false,
   });
-  const count = unread.data?.count;
+  const count = isAuthenticated ? unread.data?.count : undefined;
   const label = count ? `Notifications, ${count} unread` : "Notifications";
-
-  if (!isAuthenticated) return null;
 
   return (
     <NavLink
       to="/notifications"
+      onClick={(event) => {
+        if (!requestAuth({ intent: "view your notifications", redirectTo: "/notifications" })) {
+          event.preventDefault();
+        }
+      }}
       aria-label={label}
       title={compact ? label : undefined}
       className={({ isActive }) =>

@@ -1,19 +1,29 @@
-import { useEffect } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 
 import { Button } from "../ui/button";
 import { useUserContext } from "@/context/AuthContext";
-import { useSignOutAccount } from "@/lib/react-query/queriesAndMutations";
+import { useAuthGate } from "@/context/AuthGateContext";
+import { useToast } from "../ui/use-toast";
 import NotificationLink from "./NotificationLink";
 
 const Topbar = () => {
-  const navigate = useNavigate();
-  const { user } = useUserContext();
-  const { mutate: signOut, isSuccess } = useSignOutAccount();
+  const { user, isAuthenticated, signOut } = useUserContext();
+  const { requestAuth } = useAuthGate();
+  const { toast } = useToast();
+  const [signingOut, setSigningOut] = useState(false);
 
-  useEffect(() => {
-    if (isSuccess) navigate(0);
-  }, [isSuccess, navigate]);
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+    } catch {
+      toast({ title: "Couldn’t sign out. Try again.", variant: "destructive" });
+    } finally {
+      setSigningOut(false);
+    }
+  };
 
   return (
     <section className="topbar">
@@ -27,14 +37,18 @@ const Topbar = () => {
           />
         </Link>
 
-        <div className="flex gap-4">
+        {isAuthenticated && user.id ? <div className="flex items-center gap-2">
           <NotificationLink compact />
           <Button
+            type="button"
             variant="ghost"
             className="shad-button_ghost"
-            onClick={() => signOut()}
+            disabled={signingOut}
+            aria-busy={signingOut}
+            aria-label={signingOut ? "Signing out" : "Logout"}
+            onClick={handleSignOut}
           >
-            <img src="/assets/icons/logout.svg" alt="logout" />
+            <img src="/assets/icons/logout.svg" alt="" />
           </Button>
           <Link to={`/profile/${user.id}`} className="flex-center gap-3">
             <img
@@ -43,7 +57,11 @@ const Topbar = () => {
               className="h-8 w-8 rounded-full"
             />
           </Link>
-        </div>
+        </div> : (
+          <Button type="button" className="shad-button_primary" onClick={() => requestAuth()}>
+            Sign in
+          </Button>
+        )}
       </div>
     </section>
   );

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { createSocialService, isSocialAction, validSocialRequest, SocialError, SocialUpstreamError } from "./social.js";
+import { createSocialService, isSocialAction, isPublicSocialAction, validSocialRequest, SocialError, SocialUpstreamError } from "./social.js";
+import { createPublicService, isPublicAction, validPublicRequest } from "./public.js";
 
 const appwriteId = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/;
 
@@ -18,6 +19,7 @@ function readRequest(req) {
   try {
     const body = req.bodyJson ?? JSON.parse(req.bodyText ?? req.body ?? "");
     if (!body || typeof body !== "object") return null;
+    if (isPublicAction(body.action)) return validPublicRequest(body) ? body : null;
     if (isSocialAction(body.action)) return validSocialRequest(body) ? body : null;
     if (body.action === "listFollowing") return body;
     if (body.action === "listConnections") {
@@ -177,12 +179,14 @@ export default async function handler({ req, res, error }) {
   if (req.method?.toUpperCase() !== "POST") {
     return fail(405, "Use POST for this request.");
   }
-  const jwt = req.headers["x-appwrite-user-jwt"];
-  if (typeof jwt !== "string" || !jwt) {
-    return fail(401, "Sign in to use follows.");
-  }
   const body = readRequest(req);
   if (!body) return fail(400, "Invalid follow request.");
+  const jwt = req.headers?.["x-appwrite-user-jwt"];
+  const hasJwt = jwt !== undefined && jwt !== null;
+  if (hasJwt && (typeof jwt !== "string" || !jwt.trim())) return fail(401, "Sign in to use follows.");
+  const anonymousRead = isPublicAction(body.action) || isPublicSocialAction(body.action) ||
+    body.action === "get" || body.action === "listConnections";
+  if (!hasJwt && !anonymousRead) return fail(401, "Sign in to use follows.");
 
   const {
     APPWRITE_FUNCTION_API_ENDPOINT: endpoint,
@@ -199,7 +203,9 @@ export default async function handler({ req, res, error }) {
 
   const base = endpoint.replace(/\/+$/, "");
   const headers = { "X-Appwrite-Project": projectId };
+  let followerId = null;
   const request = async (path, { method = "GET", data } = {}) => {
+    if (!followerId && method !== "GET") throw new SocialError(401, "Sign in to continue.");
     const response = await fetch(`${base}${path}`, {
       method,
       redirect: "error",
@@ -221,20 +227,27 @@ export default async function handler({ req, res, error }) {
   const follows = `${collections}/follows/documents`;
   const users = `${collections}/${encodeURIComponent(usersCollectionId)}/documents`;
   const userRequest = (path) => fetch(`${base}${path}`, {
-    redirect: "error", headers: { ...headers, "X-Appwrite-JWT": jwt },
+    method: "GET", redirect: "error", headers: { ...headers, ...(hasJwt ? { "X-Appwrite-JWT": jwt } : {}) },
   });
+  const publicRequest = (path) => fetch(`${base}${path}`, { method: "GET", redirect: "error", headers });
 
   try {
-    const session = await fetch(`${base}/account`, {
-      redirect: "error",
-      headers: { ...headers, "X-Appwrite-JWT": jwt },
-    });
-    if (session.status === 401 || session.status === 403) {
-      return fail(401, "Sign in to use follows.");
+    if (hasJwt) {
+      const session = await fetch(`${base}/account`, {
+        redirect: "error", headers: { ...headers, "X-Appwrite-JWT": jwt },
+      });
+      if (session.status === 401 || session.status === 403) return fail(401, "Sign in to use follows.");
+      if (!session.ok) throw new Error("Could not verify the session");
+      followerId = (await session.json()).$id;
+      if (!isId(followerId)) throw new Error("Invalid session response");
     }
-    if (!session.ok) throw new Error("Could not verify the session");
-    const { $id: followerId } = await session.json();
-    if (!isId(followerId)) throw new Error("Invalid session response");
+
+    if (isPublicAction(body.action)) {
+      if (!postsCollectionId) throw new Error("Public configuration is incomplete");
+      const service = createPublicService({ request, publicRequest, usersPath: users,
+        postsPath: `${collections}/${encodeURIComponent(postsCollectionId)}/documents` });
+      return res.json(await service.dispatch(body));
+    }
 
     const social = postsCollectionId ? createSocialService({
       request, userRequest, collections,
@@ -310,7 +323,7 @@ export default async function handler({ req, res, error }) {
       return res.json({ following: body.following });
     }
 
-    const isFollowing = isSelf
+    const isFollowing = !followerId || isSelf
       ? Promise.resolve(false)
       : getFollow(request, followPath, followerId, followingId);
     if (!body.includeCounts) {

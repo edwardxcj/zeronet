@@ -21,6 +21,7 @@ import PostCard from "@/components/shared/PostCard";
 import UserCard from "@/components/shared/UserCard";
 import { Button } from "@/components/ui/button";
 import { useUserContext } from "@/context/AuthContext";
+import { useAuthGate } from "@/context/AuthGateContext";
 
 const feeds = [
   { id: "all", label: "All posts" },
@@ -63,7 +64,9 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
     fallbackInView: false,
   });
   const { isAuthenticated, isLoading: isAuthLoading } = useUserContext();
-  const isFollowingFeed = feed === "following";
+  const { requestAuth } = useAuthGate();
+  const isFollowingFeed = isAuthenticated && feed === "following";
+  const previousViewer = useRef(viewerId);
 
   const recentPosts = useHomeFeed(!isFollowingFeed);
   const followingPosts = useGetFollowingPosts(isFollowingFeed);
@@ -90,6 +93,22 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
     isFetching: isUserFetching,
     refetch: refetchCreators,
   } = useGetUsers(10);
+
+  useLayoutEffect(() => {
+    const previous = previousViewer.current;
+    if (previous === viewerId) return;
+    previousViewer.current = viewerId;
+    retainedFollowing.current = undefined;
+    if (previous === "guest" && viewerId !== "guest" && feedContainer.current) {
+      rememberHomeFeed(viewerId, "all");
+      rememberHomeScroll(viewerId, "all", captureHomeScroll(feedContainer.current, pageCount.current));
+    } else {
+      rememberHomeFeed(viewerId, "all");
+      restoredFeed.current = undefined;
+      setFeed("all");
+      setReady(false);
+    }
+  }, [viewerId]);
 
   useLayoutEffect(() => {
     const container = feedContainer.current;
@@ -149,6 +168,7 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
   }, [fetchNextPage, fetchStatus, hasNextPage, inView, isError, isFetching, ready]);
 
   const selectFeed = (nextFeed: HomeFeed) => {
+    if (nextFeed === "following" && !requestAuth({ intent: "Sign in to see posts from people you follow." })) return;
     if (nextFeed === feed) return;
     if (feedContainer.current && restoredFeed.current === feed) {
       rememberHomeScroll(viewerId, feed, captureHomeScroll(feedContainer.current, loadedPages));
@@ -175,10 +195,10 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
                   key={id}
                   type="button"
                   variant="ghost"
-                  aria-pressed={feed === id}
+                  aria-pressed={(isFollowingFeed ? "following" : "all") === id}
                   aria-controls="home-feed"
                   className={`rounded-lg px-5 ${
-                    feed === id
+                    (isFollowingFeed ? "following" : "all") === id
                       ? "bg-primary-500 text-white hover:bg-primary-500"
                       : "text-light-3 hover:bg-dark-4 hover:text-white"
                   }`}
@@ -281,9 +301,8 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
 };
 
 const Home = () => {
-  const { user, isLoading } = useUserContext();
-  if (isLoading) return <div className="flex-center w-full h-full"><Loader /></div>;
-  return <HomeContent key={user.id || "guest"} viewerId={user.id || "guest"} />;
+  const { user } = useUserContext();
+  return <HomeContent viewerId={user.id || "guest"} />;
 };
 
 export default Home;

@@ -28,11 +28,12 @@ export function useCommentCount(postId?: string, enabled = true) {
   const { user, isAuthenticated } = useUserContext();
   return useQuery({
     queryKey: commentCountKey(user.id, postId),
+    meta: { public: !isAuthenticated },
     queryFn: () => {
       if (!postId) throw new Error("A post is required.");
       return getCommentCount(postId);
     },
-    enabled: enabled && isAuthenticated && !!user.id && !!postId,
+    enabled: enabled && !!postId,
     staleTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
@@ -44,10 +45,11 @@ export function useComments(postId: string, rootId?: string, enabled = true) {
   const { user, isAuthenticated } = useUserContext();
   return useInfiniteQuery({
     queryKey: ["comments", user.id, postId, rootId ?? null],
+    meta: { public: !isAuthenticated },
     queryFn: ({ pageParam }) => listComments(postId, rootId, pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    enabled: enabled && isAuthenticated && !!postId,
+    enabled: enabled && !!postId,
     retry: false,
   });
 }
@@ -107,26 +109,28 @@ export function useComment(postId: string, commentId?: string) {
   const { user, isAuthenticated } = useUserContext();
   return useQuery({
     queryKey: ["comment", user.id, postId, commentId],
+    meta: { public: !isAuthenticated },
     queryFn: async () => {
       if (!commentId) throw new Error("A comment is required.");
       const comment = await getComment(commentId);
       if (comment.postId !== postId) throw new Error("The comment belongs to another post.");
       return comment;
     },
-    enabled: isAuthenticated && !!postId && !!commentId,
+    enabled: !!postId && !!commentId,
     retry: false,
   });
 }
 
 export function usePostLikes(postId?: string, enabled = true) {
-  const { user, isAuthenticated } = useUserContext();
+  const { user } = useUserContext();
   return useQuery({
     queryKey: ["postLikes", user.id, postId],
+    meta: { public: true },
     queryFn: () => {
       if (!postId) throw new Error("A post is required.");
       return getPostLikes(postId);
     },
-    enabled: enabled && isAuthenticated && !!postId,
+    enabled: enabled && !!postId,
     retry: false,
   });
 }
