@@ -9,10 +9,10 @@ import {
 } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
-import { LikedPosts } from "@/_root/pages";
+import LikedPosts from "@/_root/pages/LikedPosts";
 import { useUserContext } from "@/context/AuthContext";
 import { usePublicProfilePosts } from "@/lib/react-query/publicProfilePosts";
-import { useGetUserById } from "@/lib/react-query/queriesAndMutations";
+import { useGetProfileHeader } from "@/lib/react-query/queriesAndMutations";
 import { useGetFollow } from "@/lib/react-query/follows";
 import FollowList from "@/components/shared/FollowList";
 import type { ConnectionDirection } from "@/lib/appwrite/follows";
@@ -20,7 +20,8 @@ import FollowButton from "@/components/shared/FollowButton";
 import Loader from "@/components/shared/Loader";
 import GridPostList from "@/components/shared/GridPostList";
 import { relationshipDocuments } from "@/lib/appwrite/relationships";
-import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
+import { completeProfilePosts } from "@/lib/profilePosts";
+import FeedImage from "@/components/shared/FeedImage";
 
 interface StabBlockProps {
   value: string | number;
@@ -53,8 +54,9 @@ const Profile = () => {
   const { pathname } = useLocation();
   const [connections, setConnections] = useState<ConnectionDirection | null>(null);
 
-  const { data: currentUser, isLoading, refetch } = useGetUserById(id || "");
-  const publicPosts = usePublicProfilePosts(id);
+  const { data: currentUser, isLoading, refetch } = useGetProfileHeader(id || "");
+  const completePosts = completeProfilePosts(currentUser);
+  const publicPosts = usePublicProfilePosts(id, !!currentUser && completePosts === undefined);
   const follow = useGetFollow(currentUser?.$id, true);
 
   if (isLoading)
@@ -74,16 +76,16 @@ const Profile = () => {
     );
   }
 
-  const posts = publicPosts.data?.pages.flatMap((page) => page.documents) ?? relationshipDocuments(currentUser.posts);
-  const postCount = publicPosts.data?.pages[0]?.total ?? currentUser.postCount ?? posts.length;
+  const posts = completePosts ?? publicPosts.data?.pages.flatMap((page) => page.documents) ?? relationshipDocuments(currentUser.posts);
+  const postCount = currentUser.postCount ?? publicPosts.data?.pages[0]?.total ?? "—";
   const counts = follow.data?.counts;
 
   return (
     <div className="profile-container">
       <div className="profile-inner_container">
         <div className="flex xl:flex-row flex-col max-xl:items-center flex-1 gap-7">
-          <img
-            crossOrigin={appwriteMediaCrossOrigin(currentUser.imageUrl)}
+          <FeedImage
+            size={640}
             src={
               currentUser.imageUrl || "/assets/icons/profile-placeholder.svg"
             }
@@ -186,12 +188,12 @@ const Profile = () => {
             posts.length > 0 ? (
               <div className="flex w-full flex-col items-center gap-6">
                 <GridPostList posts={posts} showUser={false} />
-                {publicPosts.hasNextPage && <Button type="button" className="shad-button_dark_4" disabled={publicPosts.isFetchingNextPage} onClick={() => void publicPosts.fetchNextPage()}>{publicPosts.isFetchingNextPage ? "Loading…" : "Load more posts"}</Button>}
-                {publicPosts.isError && <Button type="button" variant="ghost" onClick={() => void publicPosts.refetch()}>Try loading posts again</Button>}
+                {completePosts === undefined && publicPosts.hasNextPage && <Button type="button" className="shad-button_dark_4" disabled={publicPosts.isFetchingNextPage} onClick={() => void publicPosts.fetchNextPage()}>{publicPosts.isFetchingNextPage ? "Loading…" : "Load more posts"}</Button>}
+                {completePosts === undefined && publicPosts.isError && <Button type="button" variant="ghost" onClick={() => void publicPosts.refetch()}>Try loading posts again</Button>}
               </div>
-            ) : publicPosts.isPending ? (
+            ) : completePosts === undefined && publicPosts.isPending ? (
               <Loader />
-            ) : publicPosts.isError ? (
+            ) : completePosts === undefined && publicPosts.isError ? (
               <Button type="button" className="shad-button_dark_4" onClick={() => void publicPosts.refetch()}>Try loading posts again</Button>
             ) : (
               <p className="text-light-4">No posts yet</p>

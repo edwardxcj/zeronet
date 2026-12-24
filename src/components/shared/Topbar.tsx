@@ -6,7 +6,7 @@ import { useUserContext } from "@/context/AuthContext";
 import { useAuthGate } from "@/context/AuthGateContext";
 import { useToast } from "../ui/use-toast";
 import NotificationLink from "./NotificationLink";
-import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
+import FeedImage from "./FeedImage";
 
 const Topbar = () => {
   const { user, isAuthenticated, signOut } = useUserContext();
@@ -52,10 +52,11 @@ const Topbar = () => {
             <img src="/assets/icons/logout.svg" alt="" />
           </Button>
           <Link to={`/profile/${user.id}`} className="flex-center gap-3">
-            <img
-              crossOrigin={appwriteMediaCrossOrigin(user.imageUrl)}
+            <FeedImage
+              size={96}
               src={user.imageUrl || "/assets/icons/profile-placeholder.svg"}
               alt="profile"
+              loading="lazy"
               className="h-8 w-8 rounded-full"
             />
           </Link>

@@ -665,7 +665,10 @@ export async function getRecentPosts() {
 // ============================== GET USERS
 export async function getUsers(limit?: number) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const queries: any[] = [Query.orderDesc("$createdAt")];
+  const queries: any[] = [
+    Query.orderDesc("$createdAt"),
+    Query.select(["$id", "name", "username", "imageUrl", "bio"]),
+  ];
 
   if (limit) {
     queries.push(Query.limit(limit));

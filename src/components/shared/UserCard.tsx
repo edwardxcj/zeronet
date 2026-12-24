@@ -25,6 +25,7 @@ const UserCard = ({ user }: UserCardProps) => {
           size={96}
           src={user.imageUrl || "/assets/icons/profile-placeholder.svg"}
           alt=""
+          loading="lazy"
           className="rounded-full w-14 h-14"
         />
 

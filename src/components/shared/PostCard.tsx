@@ -31,6 +31,7 @@ const PostCard = ({ post }: PostCardProps) => {
                 "/assets/icons/profile-placeholder.svg"
               }
               alt="creator"
+              loading="lazy"
               className="h-12 w-12 shrink-0 rounded-full object-cover"
             />
           </Link>

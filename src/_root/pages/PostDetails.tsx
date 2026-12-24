@@ -17,7 +17,7 @@ import {
 } from "@/lib/react-query/queriesAndMutations";
 import { multiFormatDateString } from "@/lib/utils";
 import { useUserContext } from "@/context/AuthContext";
-import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
+import FeedImage from "@/components/shared/FeedImage";
 
 const PostDetails = () => {
   const navigate = useNavigate();
@@ -95,10 +95,11 @@ const PostDetails = () => {
     : [];
   const creatorInfo = (
     <>
-      <img
-        crossOrigin={appwriteMediaCrossOrigin(creator?.imageUrl)}
+      <FeedImage
+        size={96}
         src={creator?.imageUrl || "/assets/icons/profile-placeholder.svg"}
         alt=""
+        loading="lazy"
         className="w-8 h-8 lg:w-12 lg:h-12 rounded-full"
       />
       <div className="flex gap-1 flex-col">

@@ -7,7 +7,7 @@ import { useGetConnections, useGetFollow } from "@/lib/react-query/follows";
 import type { ConnectionDirection, ConnectionProfile } from "@/lib/appwrite/follows";
 import FollowButton from "./FollowButton";
 import Loader from "./Loader";
-import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
+import FeedImage from "./FeedImage";
 
 function ConnectionRow({
   profile,
@@ -25,10 +25,11 @@ function ConnectionRow({
         onClick={onNavigate}
         className="flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500"
       >
-        <img
-          crossOrigin={appwriteMediaCrossOrigin(profile.imageUrl)}
+        <FeedImage
+          size={96}
           src={profile.imageUrl || "/assets/icons/profile-placeholder.svg"}
           alt=""
+          loading="lazy"
           className="h-11 w-11 shrink-0 rounded-full object-cover"
         />
         <span className="min-w-0">

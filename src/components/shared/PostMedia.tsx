@@ -35,7 +35,7 @@ const PostMedia = ({ post, className = "", variant = "feed", imageLink }: PostMe
     return () => { element.pause(); observer?.disconnect(); window.removeEventListener("zeronet-video-play", stopOtherVideo); };
   }, [selected?.url]);
   if (!selected) return null;
-  const image = <FeedImage size={640} src={selected.url} alt={`Post photo ${index + 1} of ${items.length}`} loading="lazy" className="h-full w-full object-contain" />;
+  const image = <FeedImage size={640} original={variant === "detail" || selected.mimeType === "image/gif"} src={selected.url} alt={`Post photo ${index + 1} of ${items.length}`} loading="lazy" className="h-full w-full object-contain" />;
   const arrowClass = "absolute top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:invisible";
   return (
     <div className={`${variant === "detail" ? "post_details-img" : "post-card_img"} relative min-w-0 shrink-0 overflow-hidden bg-dark-1 ${className}`}

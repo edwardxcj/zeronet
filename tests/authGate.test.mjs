@@ -17,6 +17,8 @@ async function fixture(t) {
     export const useContext=()=>({requestAuth:(options)=>{f.requests.push(options);return f.auth.isAuthenticated;}});
     export const useCallback=(fn)=>fn;
     export const useMemo=(fn)=>fn();
+    export const lazy=()=> 'lazy-form';
+    export const Suspense='suspense';
     export const useEffect=(fn)=>{f.effects.push(fn);};
     export const useRef=(initial)=>{const i=f.cursor++;return f.slots[i]??=( {current:initial});};
     export const useState=(initial)=>{const i=f.cursor++;if(!(i in f.slots))f.slots[i]=typeof initial==='function'?initial():initial;return[f.slots[i],value=>{f.slots[i]=typeof value==='function'?value(f.slots[i]):value;}];};

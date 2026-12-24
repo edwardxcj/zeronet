@@ -4,7 +4,7 @@ import PostStats from "./PostStats";
 import { useUserContext } from "@/context/AuthContext";
 import { relationshipDocuments } from "@/lib/appwrite/relationships";
 import { getPostMedia } from "@/lib/postMedia";
-import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
+import FeedImage from "./FeedImage";
 import { Layers, Play } from "lucide-react";
 
 type GridPostListProps = {
@@ -31,8 +31,9 @@ const GridPostList = ({
         return (
         <li key={post.$id} className="relative min-w-0 h-80">
           <Link to={`/posts/${post.$id}`} className="grid-post_link">
-            <img
-              crossOrigin={appwriteMediaCrossOrigin(coverUrl)}
+            <FeedImage
+              size={640}
+              original={first?.type === "image" && first.mimeType === "image/gif"}
               src={coverUrl}
               alt="post"
               loading="lazy"
@@ -47,13 +48,14 @@ const GridPostList = ({
           <div className="grid-post_user">
             {showUser && (
               <div className="flex w-full min-w-0 items-center gap-2.5">
-                <img
-                  crossOrigin={appwriteMediaCrossOrigin(post.creator?.imageUrl)}
+                <FeedImage
+                  size={96}
                   src={
                     post.creator?.imageUrl ||
                     "/assets/icons/profile-placeholder.svg"
                   }
                   alt="creator"
+                  loading="lazy"
                   className="h-8 w-8 shrink-0 rounded-full object-cover"
                 />
                 <p className="min-w-0 flex-1 break-words text-sm font-medium leading-snug [overflow-wrap:anywhere]">

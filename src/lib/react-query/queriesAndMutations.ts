@@ -282,17 +282,31 @@ export const useGetCurrentUser = () => {
     queryKey: currentUserKey(user.id),
     queryFn: getCurrentUser,
     enabled: isAuthenticated && !!user.id,
+    staleTime: 15_000,
   });
 };
 
-export const useGetUsers = (limit?: number) => {
+export const useGetUsers = (limit?: number, enabled = true) => {
   const { user, isAuthenticated } = useUserContext();
   return useQuery({
     queryKey: [QUERY_KEYS.GET_USERS, limit, user.id],
     meta: { public: !isAuthenticated },
     queryFn: () => isAuthenticated ? getUsers(limit) : getPublicPeople(undefined, limit),
+    enabled,
+    staleTime: 30_000,
   });
 };
+
+// Profile headers and their embedded public posts are the same for every
+// visitor. Keep them across sign-in instead of refetching expanded private data.
+export const useGetProfileHeader = (userId: string) => useQuery({
+  queryKey: [QUERY_KEYS.GET_USER_BY_ID, userId, "publicHeader", "public"],
+  meta: { public: true },
+  queryFn: () => getPublicProfile(userId),
+  enabled: !!userId,
+  staleTime: 30_000,
+  retry: retryDocumentRequest,
+});
 
 export const useGetUserById = (userId: string) => {
   const { user, isAuthenticated } = useUserContext();
@@ -301,6 +315,7 @@ export const useGetUserById = (userId: string) => {
     meta: { public: !isAuthenticated },
     queryFn: () => isAuthenticated ? getUserById(userId) : getPublicProfile(userId),
     enabled: !!userId,
+    staleTime: 30_000,
     retry: retryDocumentRequest,
   });
 };
@@ -315,6 +330,9 @@ export const useUpdateUser = () => {
       });
       queryClient.invalidateQueries({
         queryKey: [QUERY_KEYS.GET_USER_BY_ID, data?.$id],
+      });
+      queryClient.invalidateQueries({
+        queryKey: [QUERY_KEYS.GET_USERS],
       });
     },
   });

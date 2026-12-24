@@ -5,10 +5,6 @@ import Home from "@/_root/pages/Home";
 import Loader from "@/components/shared/Loader";
 import AuthLayout from "./_auth/AuthLayout";
 import RootLayout from "./_root/RootLayout";
-import SignupForm from "@/_auth/forms/SignupForm";
-import SigninForm from "@/_auth/forms/SigninForm";
-import ForgotPasswordForm from "@/_auth/forms/ForgotPasswordForm";
-import ResetPasswordForm from "@/_auth/forms/ResetPasswordForm";
 import { Toaster } from "@/components/ui/toaster";
 import { AuthGateProvider } from "@/context/AuthGateContext";
 import RequireAuth from "@/_auth/RequireAuth";
@@ -25,6 +21,10 @@ const Notifications = lazy(() => import("@/_root/pages/Notifications"));
 const CreatePost = lazy(() => import("@/_root/pages/CreatePost"));
 const EditPost = lazy(() => import("@/_root/pages/EditPost"));
 const UpdateProfile = lazy(() => import("@/_root/pages/UpdateProfile"));
+const SigninForm = lazy(() => import("@/_auth/forms/SigninForm"));
+const SignupForm = lazy(() => import("@/_auth/forms/SignupForm"));
+const ForgotPasswordForm = lazy(() => import("@/_auth/forms/ForgotPasswordForm"));
+const ResetPasswordForm = lazy(() => import("@/_auth/forms/ResetPasswordForm"));
 
 const App = () => {
   return (

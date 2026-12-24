@@ -1,14 +1,25 @@
 /* eslint-disable react-refresh/only-export-components -- Consumers import the gate hook alongside its provider. */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
 
 import { useUserContext } from "./AuthContext";
-import SigninForm from "@/_auth/forms/SigninForm";
-import SignupForm from "@/_auth/forms/SignupForm";
 import { safeReturnTo } from "@/lib/postLoginDestination";
 import "@/_auth/auth.css";
+
+const SigninForm = lazy(() => import("@/_auth/forms/SigninForm"));
+const SignupForm = lazy(() => import("@/_auth/forms/SignupForm"));
+
+function AuthFormFocus({ children }: { children: ReactNode }) {
+  const container = useRef<HTMLDivElement>(null);
+  // This boundary commits only after the lazy form has loaded. Focusing when
+  // the dialog opens can run before its first input exists on a cold visit.
+  useEffect(() => {
+    container.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
+  }, []);
+  return <div ref={container}>{children}</div>;
+}
 
 export type AuthGateOptions = {
   intent?: string;
@@ -60,8 +71,6 @@ function AuthDialog({ request, onClose, onSuccess }: {
 
   useEffect(() => {
     if (dialog.current) dialog.current.scrollTop = 0;
-    const frame = requestAnimationFrame(() => dialog.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }));
-    return () => cancelAnimationFrame(frame);
   }, [mode, completeProfile]);
 
   const switchMode = (next: "sign-in" | "sign-up", complete = false) => {
@@ -85,9 +94,13 @@ function AuthDialog({ request, onClose, onSuccess }: {
         </button>
         <img src="/assets/images/zeronet-logo.svg" alt="ZeroNet" width={144} height={33} className="mb-6" />
         {request.intent && <p id="auth-gate-intent" className="mb-3 text-sm text-light-3">{request.intent}</p>}
-        {mode === "sign-in"
-          ? <SigninForm onSuccess={onSuccess} onSwitch={switchMode} returnTo={request.returnTo} />
-          : <SignupForm onSuccess={onSuccess} onSwitch={switchMode} returnTo={request.returnTo} completeProfile={completeProfile} />}
+        <Suspense fallback={<p id="auth-title" role="status" className="py-10 text-center text-light-3">Loading sign in…</p>}>
+          <AuthFormFocus key={`${mode}-${completeProfile}`}>
+            {mode === "sign-in"
+              ? <SigninForm onSuccess={onSuccess} onSwitch={switchMode} returnTo={request.returnTo} />
+              : <SignupForm onSuccess={onSuccess} onSwitch={switchMode} returnTo={request.returnTo} completeProfile={completeProfile} />}
+          </AuthFormFocus>
+        </Suspense>
         <button type="button" onClick={onClose} className="mt-5 w-full py-2 text-center text-sm text-light-3 underline-offset-4 hover:text-white hover:underline">
           Continue browsing
         </button>

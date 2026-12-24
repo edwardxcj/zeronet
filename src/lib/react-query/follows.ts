@@ -25,7 +25,7 @@ export function useGetFollow(targetId?: string, includeCounts = false, enabled =
       !!targetId &&
       (includeCounts || (isAuthenticated && !!user.id && user.id !== targetId)),
     staleTime: 30_000,
-    refetchOnWindowFocus: includeCounts ? "always" : true,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 }

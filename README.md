@@ -90,6 +90,6 @@ Open the local URL printed by Vite. To deploy your own instance on Vercel, confi
 
 ### Live portfolio preview
 
-The portfolio frames `/?preview=portfolio`. The frame renders the same Home components in guest mode, starts public requests alongside the JavaScript bundle and skips account discovery. Opening the site directly keeps normal authentication, pagination and original media.
+The portfolio frames `/?preview=portfolio`. The frame renders the same Home components in guest mode, starts public requests alongside the JavaScript bundle and skips account discovery. Opening the site directly keeps normal authentication and pagination. Feed images, grid covers and avatars use cached public thumbnails with original-file fallback; post details and animated GIFs retain original media. Secondary pages and sign-in forms load on demand, and mobile views skip the hidden creator sidebar.
 
 The Vercel function serves up to two public posts and three creators. The browser caches successful responses for 10 seconds and the CDN for 20 seconds, with up to 20 seconds of stale content during revalidation. The visible preview refreshes its feed every minute. Image optimization is scoped to the configured public Appwrite bucket. If the cache or optimizer is unavailable, the preview falls back to the public reader or original image.

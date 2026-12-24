@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from "@tanstack/react-query";
 
 import { useUserContext } from "@/context/AuthContext";
@@ -24,6 +25,12 @@ import {
 const commentCountKey = (userId: string, postId?: string) =>
   ["commentCount", userId, postId] as const;
 
+function invalidateCommentCounts(queryClient: QueryClient, postId: string) {
+  return queryClient.invalidateQueries({
+    predicate: (query) => query.queryKey[0] === "commentCount" && query.queryKey[2] === postId,
+  });
+}
+
 export function useCommentCount(postId?: string, enabled = true) {
   const { user, isAuthenticated } = useUserContext();
   return useQuery({
@@ -34,9 +41,7 @@ export function useCommentCount(postId?: string, enabled = true) {
       return getCommentCount(postId, !isAuthenticated);
     },
     enabled: enabled && !!postId,
-    staleTime: 0,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: "always",
+    staleTime: 15_000,
     retry: false,
   });
 }
@@ -64,7 +69,7 @@ export function useCreateComment(postId: string) {
       queryClient.setQueryData(["comment", user.id, postId, comment.$id], comment);
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: ["comments", user.id, postId] }),
-        queryClient.invalidateQueries({ queryKey: commentCountKey(user.id, postId) }),
+        invalidateCommentCounts(queryClient, postId),
         queryClient.invalidateQueries({ queryKey: ["notifications"] }),
         queryClient.invalidateQueries({ queryKey: ["notificationUnread"] }),
       ]);
@@ -98,7 +103,7 @@ export function useDeleteComment(postId: string) {
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey }),
-        queryClient.invalidateQueries({ queryKey: commentCountKey(user.id, postId) }),
+        invalidateCommentCounts(queryClient, postId),
         queryClient.invalidateQueries({ queryKey: ["comment", user.id, postId] }),
       ]);
     },

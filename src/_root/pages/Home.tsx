@@ -52,6 +52,34 @@ function FeedError({
   );
 }
 
+function HomeCreators() {
+  const { data: creators, isLoading, isFetching, refetch } = useGetUsers(10);
+  return (
+    <div className="home-creators">
+      <h3 className="h3-bold text-light-1">Top Creators</h3>
+      {isLoading && !creators ? <Loader /> : !creators ? (
+        <FeedError message="Could not load creators." isFetching={isFetching} onRetry={() => void refetch()} />
+      ) : (
+        <ul className="grid 2xl:grid-cols-2 gap-6">
+          {creators.documents.map((creator) => <li key={creator.$id}><UserCard user={creator} /></li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function useDesktopCreators() {
+  const [visible, setVisible] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1280px)");
+    const update = () => setVisible(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return visible;
+}
+
 const HomeContent = ({ viewerId }: { viewerId: string }) => {
   const [feed, setFeed] = useState<HomeFeed>(() => readHomeView(viewerId).feed);
   const [ready, setReady] = useState(false);
@@ -67,6 +95,7 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
   const { requestAuth } = useAuthGate();
   const isFollowingFeed = isAuthenticated && feed === "following";
   const previousViewer = useRef(viewerId);
+  const showCreators = useDesktopCreators();
 
   const recentPosts = useHomeFeed(!isFollowingFeed);
   const followingPosts = useGetFollowingPosts(isFollowingFeed);
@@ -87,12 +116,6 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
     isError,
     isFetching,
   } = activeFeed;
-  const {
-    data: creators,
-    isLoading: isUserLoading,
-    isFetching: isUserFetching,
-    refetch: refetchCreators,
-  } = useGetUsers(10);
 
   useLayoutEffect(() => {
     const previous = previousViewer.current;
@@ -276,26 +299,7 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
         </div>
       </div>
 
-      <div className="home-creators">
-        <h3 className="h3-bold text-light-1">Top Creators</h3>
-        {isUserLoading && !creators ? (
-          <Loader />
-        ) : !creators ? (
-          <FeedError
-            message="Could not load creators."
-            isFetching={isUserFetching}
-            onRetry={() => void refetchCreators()}
-          />
-        ) : (
-          <ul className="grid 2xl:grid-cols-2 gap-6">
-            {creators.documents.map((creator) => (
-              <li key={creator.$id}>
-                <UserCard user={creator} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {showCreators && <HomeCreators />}
     </div>
   );
 };
