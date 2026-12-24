@@ -19,13 +19,18 @@ async function fixture(t) {
   const f = {
     auth: { user: { id: "viewer" }, isAuthenticated: true },
     queryClient: new QueryClient(),
-    calls: [], reads: [],
+    calls: [], reads: [], homeDirty: 0, events: [],
     appwriteConfig: { url: "https://example.test/v1", databaseId: "db", userCollectionId: "users" },
   };
   const key = `__data_performance_${nextFixture++}`;
   globalThis[key] = f;
   t.after(() => { f.queryClient.clear(); delete globalThis[key]; });
   const ref = `globalThis[${JSON.stringify(key)}]`;
+  const invalidate = f.queryClient.invalidateQueries.bind(f.queryClient);
+  f.queryClient.invalidateQueries = (...args) => {
+    f.events.push({ kind: "invalidate", queryKey: args[0]?.queryKey });
+    return invalidate(...args);
+  };
   const options = asModule(`const f=${ref};export const useQuery=x=>x;export const useInfiniteQuery=x=>x;export const useMutation=x=>x;export const useQueryClient=()=>f.queryClient;export const useIsMutating=()=>0;`);
   const auth = asModule(`export const useUserContext=()=>${ref}.auth;`);
   const stubModule = (names) => asModule(`const f=${ref};${names.map((name) => `export const ${name}=(...args)=>{f.calls.push({name:${JSON.stringify(name)},args});return Promise.resolve({$id:args[0],posts:[],postCount:0});};`).join("")}`);
@@ -33,12 +38,14 @@ async function fixture(t) {
   const publicApi = stubModule(["getPublicPeople", "getPublicPost", "getPublicPosts", "getPublicProfile"]);
   const socialApi = stubModule(["createComment", "deleteComment", "getPostLikes", "getComment", "getCommentCount", "listComments", "listNotifications", "markAllNotificationsRead", "markNotificationRead", "unreadNotificationCount"]);
   const followApi = stubModule(["getFollow", "setFollow", "listConnections", "listFollowingAccounts"]);
+  const publicHome = asModule(`const f=${ref};export const markPublicHomeDirty=()=>{f.homeDirty++;f.events.push({kind:'dirty'});};`);
   const keys = await sourceModule("../src/lib/react-query/queryKeys.ts", () => assert.fail("Unexpected key import"));
   const sdk = new URL("../node_modules/appwrite/dist/esm/sdk.js", import.meta.url).href;
   const imports = {
     "@tanstack/react-query": options, "@/context/AuthContext": auth, appwrite: sdk,
     "@/lib/appwrite/api": api, "@/lib/appwrite/public": publicApi,
     "@/lib/appwrite/social": socialApi, "@/lib/appwrite/follows": followApi,
+    "@/lib/publicHome": publicHome,
     "./queryKeys": keys, "@/lib/react-query/queryKeys": keys,
     "@/lib/appwrite/relationships": new URL("../src/lib/appwrite/relationships.ts", import.meta.url).href,
   };
@@ -93,6 +100,24 @@ test("public profile header keeps one cache identity across sign-in and never re
   assert.notEqual(f.follows.useGetFollow("author", true).refetchOnWindowFocus, "always");
 });
 
+test("homepage creators keep a public cache identity and use the anonymous reader across sign-in", async (t) => {
+  const f = await fixture(t);
+  f.auth = { user: { id: "" }, isAuthenticated: false };
+  const guest = f.hooks.useGetHomeCreators();
+  await guest.queryFn();
+  f.auth = { user: { id: "viewer" }, isAuthenticated: true };
+  const member = f.hooks.useGetHomeCreators();
+  await member.queryFn();
+  assert.deepEqual(guest.queryKey, ["getUsers", "homeCreators", "public", 10]);
+  assert.deepEqual(member.queryKey, guest.queryKey);
+  assert.equal(member.meta.public, true);
+  assert.equal(member.staleTime, 30_000);
+  assert.deepEqual(f.calls.map((call) => [call.name, call.args]), [
+    ["getPublicPeople", [undefined, 10]], ["getPublicPeople", [undefined, 10]],
+  ]);
+  assert.notDeepEqual(member.queryKey, f.hooks.useGetUsers(10).queryKey);
+});
+
 test("only complete embedded profile posts skip pagination, including empty and exactly twenty posts", async (t) => {
   const f = await fixture(t);
   for (const count of [0, 5, 20]) {
@@ -119,6 +144,7 @@ test("fresh save and like caches update immediately and profile edits invalidate
   assert.equal(client.getQueryData(profileKey).save[0].post.$id, "post");
   await f.hooks.useDeleteSavedPost().onSuccess(undefined, "saved");
   assert.deepEqual(client.getQueryData(profileKey).save, []);
+  assert.equal(f.homeDirty, 0, "Private saved records must not bypass the public cache");
   f.hooks.useLikePost().onSuccess({ $id: "post", likes: ["viewer"] }, { userId: "viewer" });
   assert.deepEqual(client.getQueryData(["postLikes", "viewer", "post"]).likes, ["viewer"]);
   const header = ["getUserById", "viewer", "publicHeader", "public"], people = ["getUsers", 10, "viewer"];
@@ -126,6 +152,35 @@ test("fresh save and like caches update immediately and profile edits invalidate
   f.hooks.useUpdateUser().onSuccess({ $id: "viewer" });
   assert.equal(client.getQueryState(header).isInvalidated, true);
   assert.equal(client.getQueryState(people).isInvalidated, true);
+});
+
+test("public writes mark the shared homepage dirty before queries can refetch, while private saves do not", async (t) => {
+  const f = await fixture(t);
+  const runs = [
+    () => f.hooks.useCreatePost().onSuccess({ $id: "new-post" }),
+    () => f.hooks.useUpdatePost().onSuccess({ $id: "updated-post" }),
+    () => f.hooks.useDeletePost().onSuccess(undefined, { postId: "deleted-post" }),
+    () => f.hooks.useLikePost().onSuccess({ $id: "liked-post", likes: ["viewer"] }, { userId: "viewer" }),
+    () => f.hooks.useUpdateUser().onSuccess({ $id: "viewer" }),
+  ];
+  const creators = ["getUsers", "homeCreators", "public", 10];
+  f.queryClient.setQueryData(creators, { documents: [] });
+  for (const run of runs) {
+    const previous = f.homeDirty;
+    f.events.length = 0;
+    run();
+    assert.equal(f.homeDirty, previous + 1);
+    assert.equal(f.events[0]?.kind, "dirty");
+    assert.ok(f.events.some((event) => event.kind === "invalidate" && event.queryKey?.[0] === "getRecentPosts"));
+  }
+  assert.equal(f.queryClient.getQueryState(creators).isInvalidated, true);
+  f.events.length = 0;
+  const previous = f.homeDirty;
+  f.hooks.useCreatePost().onSuccess(undefined);
+  f.hooks.useUpdatePost().onSuccess(undefined);
+  f.hooks.useUpdateUser().onSuccess(undefined);
+  assert.equal(f.homeDirty, previous, "Unconfirmed post writes must not mark public content dirty");
+  assert.deepEqual(f.events, []);
 });
 
 test("comment writes invalidate that post's count for guests and users without invalidating unrelated posts", async (t) => {

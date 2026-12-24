@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" media="print" onload="this.media='all'" />
     <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" /></noscript>
     <script>
-      // Fetch public content alongside the app bundle only in the live preview.
+      // Start public content alongside the app bundle, before React mounts.
       if (window.top !== window && location.pathname === "/" &&
           new URLSearchParams(location.search).get("preview") === "portfolio") {
         document.documentElement.dataset.portfolio = "true";
@@ -23,6 +23,27 @@
           link.crossOrigin = "anonymous";
           link.href = "/api/portfolio?view=" + view;
           document.head.append(link);
+        }
+      } else if (location.pathname === "/" && typeof fetch === "function") {
+        let dirty = false;
+        try {
+          const until = Number(window.localStorage.getItem("zeronet:public-home-fresh-until:v1"));
+          const now = Date.now();
+          dirty = Number.isFinite(until) && until > now && until <= now + 40000;
+        } catch { /* Public browsing also works when site storage is unavailable. */ }
+        if (!dirty) {
+          const views = ["posts"];
+          if (typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1280px)").matches) views.push("people");
+          window.__ZERONET_HOME__ = {};
+          for (const view of views) {
+            const options = { credentials: "omit" };
+            if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") options.signal = AbortSignal.timeout(1500);
+            const startedAt = Date.now();
+            const promise = fetch("/api/home?view=" + view, options)
+              .then(response => response.ok ? response.json() : null)
+              .catch(() => null);
+            window.__ZERONET_HOME__[view] = { startedAt, promise };
+          }
         }
       }
     </script>

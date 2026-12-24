@@ -4,6 +4,7 @@ import { appwriteConfig } from "./config";
 import { normalizeImageUrls } from "./imageUrls";
 import { portfolioPreview } from "../portfolio";
 import { executeAnonymous } from "./anonymous";
+import { readPublicHome } from "../publicHome";
 
 const documentId = z.string().min(1);
 const profile = z.object({
@@ -56,11 +57,16 @@ async function readPage<T>(request: PublicRequest, schema: z.ZodType<T>, view?: 
       // Retry through the existing anonymous public reader below.
     }
   }
+  if (!portfolioPreview && view) {
+    return readPublicHome(view, (value) => schema.parse(value), async () => schema.parse(await execute(request)));
+  }
   return schema.parse(await execute(request));
 }
 
 export async function getPublicPosts(input: Omit<Extract<PublicRequest, { action: "publicPosts" }>, "action"> = {}) {
-  const home = input.order === "created" && !input.cursor && !input.creatorId && !input.search;
+  const home = input.order === "created" && (portfolioPreview
+    ? !input.cursor && !input.creatorId && !input.search
+    : input.cursor === undefined && input.creatorId === undefined && input.search === undefined);
   const page = await readPage({ action: "publicPosts", ...input }, postsPage, home ? "posts" : undefined);
   if (portfolioPreview && home) {
     page.documents = page.documents.filter(item => item.creator).slice(0, 2);
@@ -87,7 +93,7 @@ export async function getPublicPeople(cursor?: string, limit?: number) {
   const result = await readPage(
     { action: "publicPeople", cursor, limit: portfolioPreview ? 3 : limit },
     z.object({ documents: z.array(profile), total: z.number().int().nonnegative(), nextCursor: z.string().nullable() }),
-    cursor ? undefined : "people",
+    (portfolioPreview ? !cursor : cursor === undefined && limit === 10) ? "people" : undefined,
   );
   return normalizeImageUrls(result, appwriteConfig.url) as unknown as {
     documents: Models.Document[]; total: number; nextCursor: string | null;

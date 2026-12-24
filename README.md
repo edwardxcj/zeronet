@@ -93,3 +93,9 @@ Open the local URL printed by Vite. To deploy your own instance on Vercel, confi
 The portfolio frames `/?preview=portfolio`. The frame renders the same Home components in guest mode, starts public requests alongside the JavaScript bundle and skips account discovery. Opening the site directly keeps normal authentication and pagination. Feed images, grid covers and avatars use cached public thumbnails with original-file fallback; post details and animated GIFs retain original media. Secondary pages and sign-in forms load on demand, and mobile views skip the hidden creator sidebar.
 
 The Vercel function serves up to two public posts and three creators. The browser caches successful responses for 10 seconds and the CDN for 20 seconds, with up to 20 seconds of stale content during revalidation. The visible preview refreshes its feed every minute. Image optimization is scoped to the configured public Appwrite bucket. If the cache or optimizer is unavailable, the preview falls back to the public reader or original image.
+
+### Homepage first visit
+
+The normal homepage starts its public first-page request in the HTML head, alongside the app bundle. Desktop views also start the public creator list; mobile views skip it. `/api/home` returns the full first page and its real pagination cursor, using a public-field whitelist and no forwarded credentials. The CDN caches it for 15 seconds, with up to 15 seconds of stale content during revalidation.
+
+Publishing, editing, deleting, liking and profile updates bypass that cache for 40 seconds, including after a refresh. Older in-flight results cannot overwrite a newer write. A slow cache is raced against the existing anonymous reader after 600 ms; pagination, search, profiles, Following and private actions keep their existing paths. Login and notification data never enter the shared cache.

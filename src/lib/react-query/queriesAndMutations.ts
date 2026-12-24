@@ -35,6 +35,7 @@ import { useUserContext } from "@/context/AuthContext";
 import { INewPost, INewUser, IUpdatePost, IUpdateUser } from "@/types";
 import { relationshipDocuments, relationshipId } from "@/lib/appwrite/relationships";
 import { getPublicPeople, getPublicPost, getPublicPosts, getPublicProfile } from "@/lib/appwrite/public";
+import { markPublicHomeDirty } from "@/lib/publicHome";
 
 const currentUserKey = (viewerId: string) => [QUERY_KEYS.GET_CURRENT_USER, viewerId];
 
@@ -46,6 +47,9 @@ function retryDocumentRequest(failureCount: number, error: Error) {
 }
 
 function invalidatePostLists(queryClient: QueryClient) {
+  // Writes must bypass the shared first-page snapshot before any observer starts
+  // its invalidated read, including a request started by the HTML bootstrap.
+  markPublicHomeDirty();
   return Promise.all([
     QUERY_KEYS.GET_RECENT_POSTS,
     QUERY_KEYS.GET_FOLLOWING_POSTS,
@@ -190,8 +194,8 @@ export const useUpdatePost = () => {
     retry: false,
     onSuccess: (data) => {
       if (!data) return;
-      void queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.GET_POST_BY_ID, data.$id] });
       void invalidatePostLists(queryClient);
+      void queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.GET_POST_BY_ID, data.$id] });
     },
   });
 };
@@ -202,11 +206,11 @@ export const useDeletePost = () => {
     mutationFn: ({ postId, imageId }: { postId: string; imageId?: string }) =>
       deletePost(postId, imageId),
     onSuccess: (_, { postId }) => {
+      void invalidatePostLists(queryClient);
       void queryClient.invalidateQueries({
         queryKey: [QUERY_KEYS.GET_POST_BY_ID, postId],
         refetchType: "none",
       });
-      void invalidatePostLists(queryClient);
     },
   });
 };
@@ -225,13 +229,13 @@ export const useLikePost = () => {
       shouldLike: boolean;
     }) => likePost(postId, userId, shouldLike),
     onSuccess: (data, { userId }) => {
+      void invalidatePostLists(queryClient);
       queryClient.setQueryData(["postLikes", userId, data.$id], {
         postId: data.$id,
         likes: data.likes,
       });
       void queryClient.invalidateQueries({ queryKey: [QUERY_KEYS.GET_POST_BY_ID, data.$id] });
       void queryClient.invalidateQueries({ queryKey: ["postLikes", userId, data.$id] });
-      void invalidatePostLists(queryClient);
     },
   });
 };
@@ -297,6 +301,16 @@ export const useGetUsers = (limit?: number, enabled = true) => {
   });
 };
 
+// The homepage's public creator cards are identical for guests and members.
+// A stable key also reuses the anonymous HTML bootstrap after sign-in.
+export const useGetHomeCreators = () => useQuery({
+  queryKey: [QUERY_KEYS.GET_USERS, "homeCreators", "public", 10],
+  meta: { public: true },
+  queryFn: () => getPublicPeople(undefined, 10),
+  staleTime: 30_000,
+  retry: retryDocumentRequest,
+});
+
 // Profile headers and their embedded public posts are the same for every
 // visitor. Keep them across sign-in instead of refetching expanded private data.
 export const useGetProfileHeader = (userId: string) => useQuery({
@@ -325,13 +339,9 @@ export const useUpdateUser = () => {
   return useMutation({
     mutationFn: (user: IUpdateUser) => updateUser(user),
     onSuccess: (data) => {
-      queryClient.invalidateQueries({
-        queryKey: [QUERY_KEYS.GET_CURRENT_USER],
-      });
-      queryClient.invalidateQueries({
-        queryKey: [QUERY_KEYS.GET_USER_BY_ID, data?.$id],
-      });
-      queryClient.invalidateQueries({
+      if (!data) return;
+      void invalidatePostLists(queryClient);
+      void queryClient.invalidateQueries({
         queryKey: [QUERY_KEYS.GET_USERS],
       });
     },

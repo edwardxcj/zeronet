@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 
 import {
   useGetFollowingPosts,
-  useGetUsers,
+  useGetHomeCreators,
 } from "@/lib/react-query/queriesAndMutations";
 import { useHomeFeed } from "@/lib/react-query/homeFeed";
 import {
@@ -53,7 +53,7 @@ function FeedError({
 }
 
 function HomeCreators() {
-  const { data: creators, isLoading, isFetching, refetch } = useGetUsers(10);
+  const { data: creators, isLoading, isFetching, refetch } = useGetHomeCreators();
   return (
     <div className="home-creators">
       <h3 className="h3-bold text-light-1">Top Creators</h3>
