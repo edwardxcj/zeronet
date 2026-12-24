@@ -468,7 +468,7 @@ test("profile permissions, upstream and network failures cannot be mistaken for 
   assert.doesNotMatch(message, /finish|set up|private network/i);
 });
 
-async function authProviderFixture(t) {
+async function authProviderFixture(t, preview = false) {
   const fixture = {
     states: [],
     pending: [],
@@ -523,6 +523,7 @@ async function authProviderFixture(t) {
     react: hooks,
     "react-router-dom": router,
     "@/lib/appwrite/api": api,
+    "@/lib/portfolio": asModule(`export const portfolioPreview = ${preview};`),
     "@/lib/authErrors": new URL("../src/lib/authErrors.ts", import.meta.url).href,
     "@tanstack/react-query": query,
     "@/lib/appwrite/config": config,
@@ -538,6 +539,13 @@ async function authProviderFixture(t) {
   fixture.signOut = element.props.value.signOut;
   return fixture;
 }
+
+test("the embedded home feed does not start an account request", async (t) => {
+  const fixture = await authProviderFixture(t, true);
+  assert.equal(fixture.pending.length, 0);
+  assert.equal(fixture.states[1], false);
+  assert.equal(fixture.states[2], false);
+});
 
 for (const guestFinishesFirst of [true, false]) {
   test(`an initial guest check cannot override a newer login (${guestFinishesFirst ? "guest first" : "login first"})`, async (t) => {

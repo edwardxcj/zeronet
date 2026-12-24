@@ -5,6 +5,22 @@
     <link rel="icon" type="image/svg+xml" href="/assets/icons/zeronet-favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ZeroNet</title>
+    <script>
+      // Fetch public content alongside the app bundle only in the live preview.
+      if (window.top !== window && location.pathname === "/" &&
+          new URLSearchParams(location.search).get("preview") === "portfolio") {
+        document.documentElement.dataset.portfolio = "true";
+        document.documentElement.inert = true;
+        for (const view of ["posts", "people"]) {
+          const link = document.createElement("link");
+          link.rel = "preload";
+          link.as = "fetch";
+          link.crossOrigin = "anonymous";
+          link.href = "/api/portfolio?view=" + view;
+          document.head.append(link);
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
