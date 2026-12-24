@@ -1,7 +1,5 @@
 import type { ComponentPropsWithoutRef } from "react";
 
-import { appwriteConfig } from "@/lib/appwrite/config";
-import { thumbnail } from "@/lib/portfolio";
 import { appwriteMediaCrossOrigin } from "@/lib/publicMedia";
 
 type Props = Pick<ComponentPropsWithoutRef<"img">, "alt" | "className" | "loading" | "width" | "height"> & {
@@ -10,18 +8,17 @@ type Props = Pick<ComponentPropsWithoutRef<"img">, "alt" | "className" | "loadin
   original?: boolean;
 };
 
-export default function FeedImage({ src, size, original = false, ...props }: Props) {
-  const url = original ? src : thumbnail(src, size, appwriteConfig.storageId, appwriteConfig.projectId);
+export default function FeedImage({ src, alt, className, loading, width, height }: Props) {
   return (
     <img
-      {...props}
+      alt={alt}
+      className={className}
+      loading={loading}
+      width={width}
+      height={height}
       decoding="async"
       crossOrigin={appwriteMediaCrossOrigin(src)}
-      src={url}
-      onError={url === src ? undefined : event => {
-        const img = event.currentTarget;
-        if (img.getAttribute("src") === url) img.src = src;
-      }}
+      src={src}
     />
   );
 }
