@@ -1,4 +1,5 @@
-import { Client, Account, Databases, Storage, Avatars } from "appwrite";
+import { Account, Databases, Storage, Avatars } from "appwrite";
+import { SessionClient } from "./sessionClient";
 
 export const appwriteConfig = {
   // This project lives in Frankfurt. Keep old environment values and stored
@@ -15,7 +16,7 @@ export const appwriteConfig = {
   savesCollectionId: import.meta.env.VITE_APPWRITE_SAVES_COLLECTION_ID,
 };
 
-export const client = new Client();
+export const client = new SessionClient();
 
 client.setProject(appwriteConfig.projectId);
 client.setEndpoint(appwriteConfig.url);

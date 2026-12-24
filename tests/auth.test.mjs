@@ -6,6 +6,9 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   authErrorMessage,
   isAuthPath,
+  MissingProfileError,
+  ProfileReadError,
+  SessionUnavailableError,
   SignupProfileError,
 } from "../src/lib/authErrors.ts";
 import {
@@ -102,6 +105,14 @@ function fallbackStorageFixture(t) {
   });
   return { values, removed, localStorage };
 }
+
+test("session conflicts and persistence errors show recovery instructions without suggesting a missing profile", () => {
+  const changed = authErrorMessage({ code: 409, type: "session_changed" }, "signin");
+  const persistence = authErrorMessage({ code: 500, type: "session_persistence_failed" }, "signin");
+  assert.match(changed, /another tab.*try again/i);
+  assert.match(persistence, /site storage.*try again/i);
+  assert.doesNotMatch(changed + persistence, /finish.*profile|password is incorrect/i);
+});
 
 test("login recovers a confirmed blocked current session and retries the entered credentials once", async (t) => {
   const fallback = fallbackStorageFixture(t);
@@ -405,6 +416,58 @@ test("an authenticated account without a profile still returns null instead of f
   assert.equal(await api.getCurrentUser(), null);
 });
 
+test("sign-in identity reads select scalar fields without expanding saved and liked relationships", async (t) => {
+  const reads = [];
+  const profile = { $id: "owner-profile", accountId: "account-1", name: "Owner", username: "owner", email: "owner@example.test" };
+  const api = await loadAuthApi(t, {
+    databases: { listDocuments: async (...args) => {
+      reads.push(args);
+      if (!args[2].some((query) => query.startsWith("select("))) throw { code: 500, type: "relationship_expansion_failed" };
+      return { documents: [profile], total: 1 };
+    } },
+  });
+  assert.deepEqual(await api.getCurrentIdentityProfile({ requireProfile: true }), profile);
+  const selection = reads[0][2].find((query) => query.startsWith("select("));
+  assert.ok(selection.includes('"$id"'));
+  assert.ok(selection.includes('"accountId"'));
+  assert.ok(selection.includes('"email"'));
+  assert.doesNotMatch(selection, /save|liked|posts|\*/);
+  await assert.rejects(api.getCurrentUser(), (error) => error.type === "relationship_expansion_failed");
+});
+
+test("only a verified session with a successful empty profile query offers profile setup", async (t) => {
+  const api = await loadAuthApi(t, {
+    databases: { listDocuments: async () => ({ documents: [], total: 0 }) },
+  });
+  await assert.rejects(api.getCurrentIdentityProfile({ requireProfile: true }),
+    (error) => error instanceof MissingProfileError && error.accountId === "account-1");
+});
+
+test("a lost session after credential submission is reported as a session failure rather than missing profile", async (t) => {
+  let profileReads = 0;
+  const api = await loadAuthApi(t, {
+    account: { get: async () => { throw { code: 401, type: "general_unauthorized_scope" }; } },
+    databases: { listDocuments: async () => { profileReads++; return { documents: [], total: 0 }; } },
+  });
+  await assert.rejects(api.getCurrentIdentityProfile({ requireProfile: true }),
+    (error) => error instanceof SessionUnavailableError && !(error instanceof MissingProfileError));
+  assert.equal(profileReads, 0);
+  assert.match(authErrorMessage(new SessionUnavailableError(), "signin"), /session.*log in again/i);
+  assert.doesNotMatch(authErrorMessage(new SessionUnavailableError(), "signin"), /password is incorrect|finish.*profile/i);
+});
+
+test("profile permissions, upstream and network failures cannot be mistaken for missing profiles", async (t) => {
+  for (const failure of [{ code: 403 }, { code: 500 }, new TypeError("private network detail")]) {
+    const api = await loadAuthApi(t, { databases: { listDocuments: async () => { throw failure; } } });
+    await assert.rejects(api.getCurrentIdentityProfile({ requireProfile: true }),
+      (error) => error instanceof ProfileReadError && !(error instanceof MissingProfileError));
+    await assert.rejects(api.getCurrentUser(), (error) => error === failure);
+  }
+  const message = authErrorMessage(new ProfileReadError(), "signin");
+  assert.match(message, /account details.*try logging in again/i);
+  assert.doesNotMatch(message, /finish|set up|private network/i);
+});
+
 async function authProviderFixture(t) {
   const fixture = {
     states: [],
@@ -444,7 +507,7 @@ async function authProviderFixture(t) {
   `);
   const api = asModule(`
     const fixture = globalThis[${JSON.stringify(key)}];
-    export const getCurrentUser = () => fixture.getCurrentUser();
+    export const getCurrentIdentityProfile = (...args) => fixture.getCurrentUser(...args);
   `);
   const query = asModule(`export const useQueryClient = () => globalThis[${JSON.stringify(key)}].queryClient;`);
   const config = asModule(`export const account = { deleteSession: (...args) => globalThis[${JSON.stringify(key)}].deleteSession(...args) };`);
@@ -529,6 +592,54 @@ test("successful login clears the old viewer cache before exposing the authentic
   assert.equal(fixture.states[0].id, "new-viewer");
   assert.equal(fixture.queryClient.getQueryData(["notifications", "old-viewer"]), undefined);
   assert.deepEqual(fixture.queryClient.getQueryData(["public-feed"]), { posts: ["public-post"] });
+  assert.deepEqual(fixture.navigations, []);
+});
+
+test("manual identity validation propagates read errors without clearing a verified viewer or private cache", async (t) => {
+  const fixture = await authProviderFixture(t);
+  fixture.pending[0]({ $id: "viewer", name: "Viewer" });
+  await new Promise(setImmediate);
+  fixture.queryClient.setQueryData(["saved", "viewer"], { private: true });
+  const failure = new ProfileReadError();
+  fixture.getCurrentUser = async (options) => {
+    assert.deepEqual(options, { requireProfile: true });
+    throw failure;
+  };
+  await assert.rejects(fixture.checkAuthUser({ requireProfile: true }), (error) => error === failure);
+  assert.equal(fixture.states[1], true);
+  assert.equal(fixture.states[0].id, "viewer");
+  assert.deepEqual(fixture.queryClient.getQueryData(["saved", "viewer"]), { private: true });
+  assert.deepEqual(fixture.navigations, []);
+});
+
+test("manual validation passes the confirmed missing-profile result to the form and clears private identity", async (t) => {
+  const fixture = await authProviderFixture(t);
+  fixture.pending[0]({ $id: "viewer", name: "Viewer" });
+  await new Promise(setImmediate);
+  fixture.queryClient.setQueryData(["saved", "viewer"], { private: true });
+  const failure = new MissingProfileError("account-1");
+  fixture.getCurrentUser = async () => { throw failure; };
+  await assert.rejects(fixture.checkAuthUser({ requireProfile: true }), (error) => error === failure);
+  assert.equal(fixture.states[1], false);
+  assert.equal(fixture.states[0].id, "");
+  assert.equal(fixture.queryClient.getQueryData(["saved", "viewer"]), undefined);
+  assert.deepEqual(fixture.navigations, []);
+});
+
+test("a verified account change clears the previous viewer's private cache even when the new profile read fails", async (t) => {
+  const fixture = await authProviderFixture(t);
+  fixture.pending[0]({ $id: "profile-a", accountId: "account-a", name: "Account A" });
+  await new Promise(setImmediate);
+  fixture.queryClient.setQueryDefaults(["public-feed"], { meta: { public: true } });
+  fixture.queryClient.setQueryData(["public-feed"], { posts: ["public"] });
+  fixture.queryClient.setQueryData(["saved", "profile-a"], { posts: ["private-a"] });
+  const failure = new ProfileReadError("account-b");
+  fixture.getCurrentUser = async () => { throw failure; };
+  await assert.rejects(fixture.checkAuthUser({ requireProfile: true }), (error) => error === failure);
+  assert.equal(fixture.states[1], false);
+  assert.equal(fixture.states[0].id, "");
+  assert.equal(fixture.queryClient.getQueryData(["saved", "profile-a"]), undefined);
+  assert.deepEqual(fixture.queryClient.getQueryData(["public-feed"]), { posts: ["public"] });
   assert.deepEqual(fixture.navigations, []);
 });
 

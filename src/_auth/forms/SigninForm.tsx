@@ -19,7 +19,7 @@ import Loader from "@/components/shared/Loader";
 import { SigninValidation } from "@/lib/validation";
 import { useSignInAccount } from "@/lib/react-query/queriesAndMutations";
 import { useUserContext } from "@/context/AuthContext";
-import { authErrorMessage } from "@/lib/authErrors";
+import { authErrorMessage, MissingProfileError } from "@/lib/authErrors";
 import { authPageUrl, postLoginDestination, safeReturnTo } from "@/lib/postLoginDestination";
 
 type SigninFormProps = {
@@ -54,17 +54,19 @@ const SigninForm = ({ onSuccess, onSwitch, returnTo }: SigninFormProps) => {
     setNeedsProfile(false);
     try {
       await signInAccount(user);
-      const authenticated = await checkAuthUser();
+      const authenticated = await checkAuthUser({ requireProfile: true });
       if (!mounted.current) return;
       if (authenticated) {
         if (onSuccess) onSuccess();
         else navigate(destination, { replace: true });
         return;
       }
-      setSubmitError("You are signed in, but your profile could not be loaded. Retry or finish your profile.");
-      setNeedsProfile(true);
+      setSubmitError("Your login could not be confirmed. Please try again.");
     } catch (error) {
-      if (mounted.current) setSubmitError(authErrorMessage(error, "signin"));
+      if (mounted.current) {
+        setNeedsProfile(error instanceof MissingProfileError);
+        setSubmitError(authErrorMessage(error, "signin"));
+      }
     }
   };
 

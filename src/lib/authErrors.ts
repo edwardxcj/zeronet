@@ -8,11 +8,39 @@ export class SignupProfileError extends Error {
   }
 }
 
+export class MissingProfileError extends Error {
+  readonly accountId: string;
+
+  constructor(accountId: string) {
+    super("Your account is signed in, but its profile has not been set up yet.");
+    this.name = "MissingProfileError";
+    this.accountId = accountId;
+  }
+}
+
+export class SessionUnavailableError extends Error {
+  constructor() {
+    super("Your login session could not be restored. Please log in again.");
+    this.name = "SessionUnavailableError";
+  }
+}
+
+export class ProfileReadError extends Error {
+  readonly accountId?: string;
+
+  constructor(accountId?: string) {
+    super("We couldn’t load your account details. Please try logging in again.");
+    this.name = "ProfileReadError";
+    this.accountId = accountId;
+  }
+}
+
 export function authErrorMessage(
   error: unknown,
   action: "signin" | "signup" | "recovery" | "reset"
 ): string {
-  if (error instanceof SignupProfileError) return error.message;
+  if (error instanceof SignupProfileError || error instanceof MissingProfileError ||
+    error instanceof SessionUnavailableError || error instanceof ProfileReadError) return error.message;
 
   const code =
     error && typeof error === "object" && "code" in error ? error.code : undefined;
@@ -22,6 +50,12 @@ export function authErrorMessage(
   if (code === 429) return "Too many attempts. Wait a moment and try again.";
   if (error instanceof TypeError || code === 0) {
     return "Could not connect. Check your connection and try again.";
+  }
+  if (type === "session_changed") {
+    return "Your login session changed in another tab. Please try again.";
+  }
+  if (type === "session_persistence_failed") {
+    return "Your browser could not save the login session. Allow site storage and try again.";
   }
   if (type === "user_session_already_exists") {
     return "You are already signed in to another account. Log out before switching accounts.";

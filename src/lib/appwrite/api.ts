@@ -4,7 +4,7 @@ import { appwriteConfig, account, databases, storage, avatars } from "./config";
 import { IUpdatePost, INewPost, INewUser, IUpdateUser, PostSaveProgress } from "@/types";
 import { normalizeImageUrls } from "./imageUrls";
 import { setPostLike } from "./social";
-import { SignupProfileError } from "../authErrors";
+import { MissingProfileError, ProfileReadError, SessionUnavailableError, SignupProfileError } from "../authErrors";
 import { getPostMedia, MediaValidationError, prepareVideo, validateMediaFiles, type PostMediaItem } from "../postMedia";
 
 function withFileViewUrls<T>(value: T): T {
@@ -188,27 +188,51 @@ export async function getAccount() {
 }
 
 // ============================== GET USER
-export async function getCurrentUser() {
+async function loadCurrentUser({ identityOnly = false, requireProfile = false } = {}) {
+  let currentAccount;
   try {
-    const currentAccount = await getAccount();
-
-    if (!currentAccount) throw Error;
-
-    const currentUser = await databases.listDocuments(
+    currentAccount = await getAccount();
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === 401) {
+      if (requireProfile) throw new SessionUnavailableError();
+      return null;
+    }
+    if (requireProfile) throw new ProfileReadError();
+    throw error;
+  }
+  if (!currentAccount) {
+    if (requireProfile) throw new SessionUnavailableError();
+    return null;
+  }
+  let currentUser;
+  try {
+    currentUser = await databases.listDocuments(
       appwriteConfig.databaseId,
       appwriteConfig.userCollectionId,
       [
         Query.equal("accountId", currentAccount.$id),
         Query.limit(1),
+        ...(identityOnly ? [Query.select(["$id", "accountId", "name", "username", "email", "imageUrl", "bio"])] : []),
       ]
     );
-
-    if (!currentUser) throw Error;
-
-    return withFileViewUrls(currentUser.documents[0] ?? null);
-  } catch {
-    return null;
+  } catch (error) {
+    if (requireProfile || identityOnly) throw new ProfileReadError(currentAccount.$id);
+    throw error;
   }
+  const profile = currentUser.documents[0] ?? null;
+  if (!profile && requireProfile) throw new MissingProfileError(currentAccount.$id);
+  return withFileViewUrls(profile);
+}
+
+// Account discovery only needs identity fields. Expanded saves, likes and posts
+// are loaded separately so a relationship error cannot prevent sign-in.
+export async function getCurrentIdentityProfile(options: { requireProfile?: boolean } = {}) {
+  return loadCurrentUser({ ...options, identityOnly: true });
+}
+
+// Keep expanded relationships available to Saved, liked posts and save controls.
+export async function getCurrentUser() {
+  return loadCurrentUser();
 }
 
 // ============================== SIGN OUT

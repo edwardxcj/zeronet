@@ -4,8 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { IUser } from "@/types";
-import { getCurrentUser } from "@/lib/appwrite/api";
+import { getCurrentIdentityProfile } from "@/lib/appwrite/api";
 import { account } from "@/lib/appwrite/config";
+import { MissingProfileError, ProfileReadError, SessionUnavailableError } from "@/lib/authErrors";
 
 export const INITIAL_USER = { id: "", name: "", username: "", email: "", imageUrl: "", bio: "" };
 const INITIAL_STATE = {
@@ -21,7 +22,7 @@ type IContextType = {
   setUser: React.Dispatch<React.SetStateAction<IUser>>;
   isAuthenticated: boolean;
   setIsAuthenticated: React.Dispatch<React.SetStateAction<boolean>>;
-  checkAuthUser: () => Promise<boolean>;
+  checkAuthUser: (options?: { requireProfile?: boolean }) => Promise<boolean>;
   signOut: () => Promise<void>;
 };
 const AuthContext = createContext<IContextType>(INITIAL_STATE);
@@ -31,26 +32,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const authRequest = useRef(0);
   const viewerId = useRef<string | null>();
+  const viewerAccountId = useRef<string | null>();
   const signingOut = useRef<Promise<void> | null>(null);
   const [user, setUser] = useState<IUser>(INITIAL_USER);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  const checkAuthUser = useCallback(async () => {
+  const checkAuthUser = useCallback(async (options: { requireProfile?: boolean } = {}) => {
     if (signingOut.current) return false;
     const request = ++authRequest.current;
     // isLoading covers initial session discovery. A modal login must not replace
     // the already visible public page with a loading screen.
     try {
-      const current = await getCurrentUser();
+      const current = await getCurrentIdentityProfile(options);
       if (request !== authRequest.current) return false;
       const nextId = current?.$id ?? null;
-      if (nextId !== viewerId.current) {
+      const nextAccountId = typeof current?.accountId === "string" ? current.accountId : null;
+      if (nextId !== viewerId.current || nextAccountId !== viewerAccountId.current) {
         await queryClient.cancelQueries({ predicate: (query) => query.meta?.public !== true });
         if (request !== authRequest.current) return false;
         queryClient.removeQueries({ predicate: (query) => query.meta?.public !== true });
         queryClient.getMutationCache().clear();
         viewerId.current = nextId;
+        viewerAccountId.current = nextAccountId;
       }
       if (current) {
         setUser({ id: current.$id, name: current.name, username: current.username,
@@ -61,18 +65,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(INITIAL_USER);
       setIsAuthenticated(false);
       return false;
-    } catch {
-      if (request === authRequest.current) {
+    } catch (error) {
+      if (request !== authRequest.current) return false;
+      const invalidSession = error instanceof MissingProfileError || error instanceof SessionUnavailableError ||
+        !!(error && typeof error === "object" && "code" in error && [401, 403].includes(Number(error.code)));
+      const changedAccount = error instanceof ProfileReadError && !!error.accountId &&
+        !!viewerAccountId.current && error.accountId !== viewerAccountId.current;
+      if (invalidSession || changedAccount) {
         if (viewerId.current !== null) {
           await queryClient.cancelQueries({ predicate: (query) => query.meta?.public !== true });
           if (request !== authRequest.current) return false;
           queryClient.removeQueries({ predicate: (query) => query.meta?.public !== true });
           queryClient.getMutationCache().clear();
           viewerId.current = null;
+          viewerAccountId.current = null;
         }
         setUser(INITIAL_USER);
         setIsAuthenticated(false);
       }
+      // Manual login must distinguish a missing profile from a session or read
+      // failure. Initial guest discovery remains a quiet, non-redirecting check.
+      if (options.requireProfile) throw error;
       return false;
     } finally {
       if (request === authRequest.current) setIsLoading(false);
@@ -94,6 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       queryClient.removeQueries({ predicate: (query) => query.meta?.public !== true });
       queryClient.getMutationCache().clear();
       viewerId.current = null;
+      viewerAccountId.current = null;
       setUser(INITIAL_USER);
       setIsAuthenticated(false);
       setIsLoading(false);

@@ -106,7 +106,7 @@ const SignupForm = ({ onSuccess, onSwitch, returnTo, completeProfile }: SignupFo
         if (mounted.current) setCreatedAccountId(newUser.accountId);
       }
 
-      const authenticated = await checkAuthUser();
+      const authenticated = await checkAuthUser({ requireProfile: true });
       if (!mounted.current) return;
       if (authenticated) {
         if (onSuccess) onSuccess();
