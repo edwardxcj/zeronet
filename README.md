@@ -87,3 +87,9 @@ Open the local URL printed by Vite. To deploy your own instance on Vercel, confi
 - Allow public reads of posts and media while restricting their create/update/delete permissions to signed-in users. Require sign-in for raw users and saves collection access. Keep follows, comments and notifications tables private; the function returns only safe public fields for visitor browsing and verifies post read permissions before aggregating data. Public profile responses never include email, account IDs, saved posts or notification data. Cache entries containing personal data are isolated by viewer and cleared on login/logout; public feed data can remain visible.
 
 </details>
+
+### Live portfolio preview
+
+The portfolio frames `/?preview=portfolio`. The frame renders the same Home components in guest mode, starts public requests alongside the JavaScript bundle and skips account discovery. Opening the site directly keeps normal authentication, pagination and original media.
+
+The Vercel function serves up to two public posts and three creators. The browser caches successful responses for 10 seconds and the CDN for 20 seconds, with up to 20 seconds of stale content during revalidation. The visible preview refreshes its feed every minute. Image optimization is scoped to the configured public Appwrite bucket. If the cache or optimizer is unavailable, the preview falls back to the public reader or original image.

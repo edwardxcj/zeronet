@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
+import { portfolioPreview } from "@/lib/portfolio";
 import { IUser } from "@/types";
 import { getCurrentIdentityProfile } from "@/lib/appwrite/api";
 import { account } from "@/lib/appwrite/config";
@@ -36,7 +37,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signingOut = useRef<Promise<void> | null>(null);
   const [user, setUser] = useState<IUser>(INITIAL_USER);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!portfolioPreview);
 
   const checkAuthUser = useCallback(async (options: { requireProfile?: boolean } = {}) => {
     if (signingOut.current) return false;
@@ -119,6 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [navigate, queryClient]);
 
   useEffect(() => {
+    if (portfolioPreview) return;
     void checkAuthUser();
     return () => { ++authRequest.current; };
   }, [checkAuthUser]);

@@ -2,6 +2,7 @@ import { AppwriteException, type Models } from "appwrite";
 import { z } from "zod";
 import { appwriteConfig } from "./config";
 import { normalizeImageUrls } from "./imageUrls";
+import { portfolioPreview } from "../portfolio";
 import { executeAnonymous } from "./anonymous";
 
 const documentId = z.string().min(1);
@@ -43,8 +44,28 @@ async function execute(request: PublicRequest): Promise<unknown> {
   return JSON.parse(result.responseBody);
 }
 
+// A failed cache or an older deployment must not leave an empty preview.
+async function readPage<T>(request: PublicRequest, schema: z.ZodType<T>, view?: "posts" | "people") {
+  if (portfolioPreview && view) {
+    try {
+      const response = await fetch("/api/portfolio?view=" + view, {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (response.ok) return schema.parse(await response.json());
+    } catch {
+      // Retry through the existing anonymous public reader below.
+    }
+  }
+  return schema.parse(await execute(request));
+}
+
 export async function getPublicPosts(input: Omit<Extract<PublicRequest, { action: "publicPosts" }>, "action"> = {}) {
-  const page = postsPage.parse(await execute({ action: "publicPosts", ...input }));
+  const home = input.order === "created" && !input.cursor && !input.creatorId && !input.search;
+  const page = await readPage({ action: "publicPosts", ...input }, postsPage, home ? "posts" : undefined);
+  if (portfolioPreview && home) {
+    page.documents = page.documents.filter(item => item.creator).slice(0, 2);
+    page.nextCursor = null;
+  }
   return normalizeImageUrls(page, appwriteConfig.url) as unknown as {
     documents: Models.Document[]; total: number; nextCursor: string | null;
   };
@@ -63,8 +84,11 @@ export async function getPublicProfile(targetId: string) {
 }
 
 export async function getPublicPeople(cursor?: string, limit?: number) {
-  const result = z.object({ documents: z.array(profile), total: z.number().int().nonnegative(), nextCursor: z.string().nullable() })
-    .parse(await execute({ action: "publicPeople", cursor, limit }));
+  const result = await readPage(
+    { action: "publicPeople", cursor, limit: portfolioPreview ? 3 : limit },
+    z.object({ documents: z.array(profile), total: z.number().int().nonnegative(), nextCursor: z.string().nullable() }),
+    cursor ? undefined : "people",
+  );
   return normalizeImageUrls(result, appwriteConfig.url) as unknown as {
     documents: Models.Document[]; total: number; nextCursor: string | null;
   };
