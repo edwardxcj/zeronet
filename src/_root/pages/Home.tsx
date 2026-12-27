@@ -6,6 +6,7 @@ import {
   useGetFollowingPosts,
   useGetHomeCreators,
 } from "@/lib/react-query/queriesAndMutations";
+import { reportPreview, watchFirstPhoto } from "@/lib/portfolio";
 import { useHomeFeed } from "@/lib/react-query/homeFeed";
 import {
   captureHomeScroll,
@@ -189,6 +190,27 @@ const HomeContent = ({ viewerId }: { viewerId: string }) => {
       void fetchNextPage({ cancelRefetch: false });
     }
   }, [fetchNextPage, fetchStatus, hasNextPage, inView, isError, isFetching, ready]);
+
+  useEffect(() => {
+    if (!reportPreview) return;
+    if (!posts?.length) {
+      if (isError || posts) reportPreview("error");
+      return;
+    }
+    const first = feedContainer.current?.querySelector("[data-home-post] .post-card_img");
+    const image = first?.querySelector("img");
+    if (image) return watchFirstPhoto(image, reportPreview);
+
+    const video = first?.querySelector("video");
+    if (!video?.poster) {
+      reportPreview("error");
+      return;
+    }
+    const poster = new Image();
+    poster.crossOrigin = video.crossOrigin;
+    poster.src = video.poster;
+    return watchFirstPhoto(poster, reportPreview);
+  }, [posts, isError]);
 
   const selectFeed = (nextFeed: HomeFeed) => {
     if (nextFeed === "following" && !requestAuth({ intent: "Sign in to see posts from people you follow." })) return;
